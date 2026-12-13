@@ -1,0 +1,56 @@
+[project]
+name = "relay-switch"
+version = "0.1.0"
+description = "Local SSH configuration manager and model gateway for coding agents"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "asyncssh>=2.21,<3",
+    "cryptography>=45",
+    "fastapi>=0.118,<1",
+    "httpx>=0.28,<1",
+    "tomlkit>=0.13,<1",
+    "uvicorn>=0.35,<1",
+    "python-dotenv>=1.1,<2",
+    "filelock>=3.20,<4",
+    "bcrypt>=4.1,<6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4,<10",
+    "pytest-asyncio>=1,<2",
+    "ruff>=0.12,<1",
+    "pyinstaller>=6.17,<7",
+    "resvg-py>=0.2,<1",
+]
+
+[project.scripts]
+relay-switch = "relay.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Stephen2974/relay-switch"
+Issues = "https://github.com/Stephen2974/relay-switch/issues"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+package = false
+
+[tool.hatch.build.targets.wheel]
+packages = ["relay"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"web/dist" = "relay/static"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
