@@ -2,6 +2,8 @@ package profiles
 
 import (
 	"errors"
+	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -93,25 +95,41 @@ func bindings(raw string) ([]binding, error) {
 }
 
 func renderEnv(before *string, extra, base, model, token string) (*string, error) {
+	// Gemini CLI appends the API version separately. Keep its default v1beta
+	// implicit for unversioned endpoints and the local gateway.
+	const versionKey = "GOOGLE_GENAI_API_VERSION"
+	var version string
+	if u, err := url.Parse(base); err == nil {
+		switch v := path.Base(u.EscapedPath()); v {
+		case "v1", "v1alpha", "v1beta":
+			base = strings.TrimSuffix(strings.TrimRight(base, "/"), "/"+v)
+			if v != "v1beta" {
+				version = v
+			}
+		}
+	}
 	managed := []binding{
 		{key: "GEMINI_API_KEY", value: token},
-		{key: "GOOGLE_GEMINI_BASE_URL", value: strings.TrimSuffix(base, "/v1beta")},
+		{key: "GOOGLE_GEMINI_BASE_URL", value: base},
 		{key: "GEMINI_MODEL", value: model},
 	}
-	override := map[string]bool{}
+	// Gemini CLI copies these headers verbatim to the selected endpoint.
+	// Do not transfer old credentials from either the file or the overlay.
+	managedKeys := map[string]bool{"GEMINI_CLI_CUSTOM_HEADERS": true, versionKey: true}
 	for _, l := range managed {
 		if strings.ContainsAny(l.value, "'\\$\r\n") {
 			return nil, errors.New("Gemini 的地址、模型名和密钥不能含有单引号、反斜杠、美元符或换行。")
 		}
-		override[l.key] = true
+		managedKeys[l.key] = true
 	}
 	patch, err := bindings(extra)
 	if err != nil {
 		return nil, err
 	}
 	var additions []string
+	override := map[string]bool{}
 	for _, l := range patch {
-		if l.key != "" && !override[l.key] {
+		if l.key != "" && !managedKeys[strings.ToUpper(l.key)] {
 			additions = append(additions, strings.TrimSpace(l.source))
 			override[l.key] = true
 		}
@@ -126,7 +144,7 @@ func renderEnv(before *string, extra, base, model, token string) (*string, error
 			return nil, err
 		}
 		for _, l := range old {
-			if !override[l.key] {
+			if !managedKeys[strings.ToUpper(l.key)] && !override[l.key] {
 				keep.WriteString(l.source)
 			}
 		}
@@ -136,6 +154,9 @@ func renderEnv(before *string, extra, base, model, token string) (*string, error
 		out = append(out, kept)
 	}
 	out = append(out, additions...)
+	if version != "" {
+		out = append(out, versionKey+"='"+version+"'")
+	}
 	for _, l := range managed {
 		out = append(out, l.key+"='"+l.value+"'")
 	}

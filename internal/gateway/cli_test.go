@@ -40,8 +40,11 @@ func cliEnvironment(home string) []string {
 }
 
 func TestNativeAgent(t *testing.T) {
-	for _, agent := range []string{"codex", "claude"} {
-		t.Run(agent, func(t *testing.T) {
+	for _, tc := range []struct{ agent, mode string }{
+		{"codex", "gateway"}, {"claude", "gateway"}, {"claude", "direct"},
+	} {
+		agent, mode := tc.agent, tc.mode
+		t.Run(agent+"/"+mode, func(t *testing.T) {
 			key := "RELAY_" + strings.ToUpper(agent) + "_BIN"
 			binary := os.Getenv(key)
 			if binary == "" {
@@ -73,14 +76,25 @@ func TestNativeAgent(t *testing.T) {
 				}
 				return upstreamReply(200, sseFixture(chat, object{"events": events})), nil
 			})
-			server := httptest.NewServer(g)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// Check the actual outgoing agent request before the gateway
+				// strips client headers. The direct case authenticates via x-api-key.
+				if agent == "claude" && (strings.HasPrefix(r.URL.Path, "/old/") ||
+					r.Header.Get("X-Old-Provider") != "" ||
+					r.Header.Get("X-Shell-Provider") != "" ||
+					(mode == "gateway" && r.Header.Get("X-Api-Key") != "") ||
+					(mode == "direct" && r.Header.Get("Authorization") != "")) {
+					t.Error("Claude used a stale provider URL or credentials")
+				}
+				g.ServeHTTP(w, r)
+			}))
 			defer server.Close()
 			home := t.TempDir()
 			work := filepath.Join(home, "empty")
 			if err := os.Mkdir(work, 0700); err != nil {
 				t.Fatal(err)
 			}
-			profile := profiles.Profile{Agent: agent, Mode: "gateway"}
+			profile := profiles.Profile{Agent: agent, Mode: mode}
 			path := profiles.Paths[agent][0]
 			target := filepath.Join(home, filepath.FromSlash(path))
 			prompt := "Reply with OK. Do not call any tools."
@@ -88,6 +102,8 @@ func TestNativeAgent(t *testing.T) {
 			if agent == "codex" {
 				profile.Config = "analytics.enabled = false\notel.metrics_exporter = \"none\"\ncheck_for_update_on_startup = false\n"
 				args = []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", prompt}
+			} else {
+				profile.Config = `{"env":{"ANTHROPIC_CUSTOM_HEADERS":"X-Old-Provider: stale","anthropic_base_url":"` + server.URL + `/old"}}`
 			}
 			files, err := profiles.Render(profile, nil, server.URL, "primary", cfg.Keys[0].Token)
 			if err != nil {
@@ -103,6 +119,14 @@ func TestNativeAgent(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, binary, args...)
 			cmd.Env = cliEnvironment(home)
+			if agent == "claude" {
+				cmd.Env = append(cmd.Env, "ANTHROPIC_CUSTOM_HEADERS=X-Shell-Provider: stale")
+				if mode == "direct" {
+					cmd.Env = append(cmd.Env, "ANTHROPIC_AUTH_TOKEN=stale")
+				} else {
+					cmd.Env = append(cmd.Env, "ANTHROPIC_API_KEY=stale")
+				}
+			}
 			cmd.Dir = work
 			cmd.WaitDelay = 3 * time.Second
 			out, err := cmd.Output()

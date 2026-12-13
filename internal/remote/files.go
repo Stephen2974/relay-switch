@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
 )
 
 // Files distinguishes an absent file (nil) from an empty file.
@@ -51,38 +52,51 @@ func fileError(err error) error {
 	return errors.New("远端文件操作失败，请检查 SFTP、可用空间及文件权限。")
 }
 
-func withSFTP(ctx context.Context, s Server, timeout time.Duration, fn func(*sftp.Client) error) error {
-	client, err := connect(ctx, s)
-	if err != nil {
+type transfer func(context.Context, time.Duration, func(*sftp.Client) error) error
+
+func temporary(server Server) transfer {
+	return func(ctx context.Context, timeout time.Duration, fn func(*sftp.Client) error) error {
+		client, err := connect(ctx, server)
+		if err != nil {
+			return err
+		}
+		defer client.Close()
+		return runSFTP(ctx, client, timeout, func() { client.Close() }, fn)
+	}
+}
+
+func runSFTP(ctx context.Context, client *ssh.Client, timeout time.Duration, abort func(), fn func(*sftp.Client) error) (result error) {
+	if err := contextErr(ctx); err != nil {
 		return err
 	}
-	defer client.Close()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	// pkg/sftp operations block on their own session; interrupt that transport
-	// if the caller goes away or the server stops responding.
-	stop := context.AfterFunc(ctx, func() { client.Close() })
-	defer stop()
+	// Subsystem negotiation, transfers and even SFTP close can block.
+	// Interrupt the underlying SSH transport if the peer stops responding.
+	stop := context.AfterFunc(ctx, abort)
+	defer func() {
+		if !stop() {
+			abort()
+		}
+		if cause := contextErr(ctx); cause != nil {
+			result = cause
+		}
+	}()
 	fs, err := sftp.NewClient(client)
 	if err != nil {
-		if cause := contextErr(ctx); cause != nil {
-			return cause
-		}
 		return errors.New("无法打开 SFTP，请检查服务器是否启用了 SFTP 子系统。")
 	}
 	defer fs.Close()
-	err = fn(fs)
-	if cause := contextErr(ctx); cause != nil {
-		return cause
-	}
-	return err
+	return fn(fs)
+}
+
+func checkSFTP(fs *sftp.Client) error {
+	_, err := fs.Getwd()
+	return fileError(err)
 }
 
 func Check(ctx context.Context, s Server) error {
-	return withSFTP(ctx, s, connectTimeout, func(fs *sftp.Client) error {
-		_, err := fs.Getwd()
-		return fileError(err)
-	})
+	return temporary(s)(ctx, connectTimeout, checkSFTP)
 }
 
 func checkDir(info os.FileInfo, dir string) error {
@@ -182,6 +196,10 @@ func read(fs *sftp.Client, name string) (*string, error) {
 }
 
 func ReadFiles(ctx context.Context, s Server, paths []string) (Files, error) {
+	return readFiles(ctx, paths, temporary(s))
+}
+
+func readFiles(ctx context.Context, paths []string, run transfer) (Files, error) {
 	if len(paths) == 0 {
 		return nil, errPath
 	}
@@ -191,7 +209,7 @@ func ReadFiles(ctx context.Context, s Server, paths []string) (Files, error) {
 		}
 	}
 	result := make(Files, len(paths))
-	err := withSFTP(ctx, s, time.Minute, func(fs *sftp.Client) error {
+	err := run(ctx, time.Minute, func(fs *sftp.Client) error {
 		for _, name := range paths {
 			value, err := read(fs, name)
 			if err != nil {
@@ -369,9 +387,22 @@ func apply(fs *sftp.Client, before, after Files) (result error) {
 
 var writers sync.Map
 
+type endpoint struct {
+	host, user string
+	port       int
+}
+
+func targetOf(s Server) endpoint {
+	return endpoint{strings.ToLower(s.Host), s.Username, s.Port}
+}
+
 // WriteFiles stages verified private files and atomically replaces each
 // destination. Callers retain an encrypted recovery journal across disconnects.
 func WriteFiles(ctx context.Context, s Server, before, after Files) error {
+	return writeFiles(ctx, targetOf(s), before, after, temporary(s))
+}
+
+func writeFiles(ctx context.Context, target endpoint, before, after Files, run transfer) error {
 	if len(before) == 0 || len(before) != len(after) {
 		return errPath
 	}
@@ -386,10 +417,6 @@ func WriteFiles(ctx context.Context, s Server, before, after Files) error {
 			return errFormat
 		}
 	}
-	target := struct {
-		host, user string
-		port       int
-	}{strings.ToLower(s.Host), s.Username, s.Port}
 	done := make(chan struct{})
 	for {
 		previous, busy := writers.LoadOrStore(target, done)
@@ -404,7 +431,7 @@ func WriteFiles(ctx context.Context, s Server, before, after Files) error {
 	}
 	defer close(done)
 	defer writers.Delete(target)
-	return withSFTP(ctx, s, 90*time.Second, func(fs *sftp.Client) error {
+	return run(ctx, 90*time.Second, func(fs *sftp.Client) error {
 		return apply(fs, before, after)
 	})
 }

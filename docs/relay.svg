@@ -1,19 +1,145 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 350" role="img" aria-label="Relay · SSH 配置部署与模型网关">
-<defs>
-<linearGradient id="bg" x2="1" y2="0.35"><stop stop-color="#f6f7ff"/><stop offset="1" stop-color="#e8e7ff"/></linearGradient>
-<pattern id="dots" x="0" y="0" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1" fill="#c3c3e8"/></pattern>
-</defs>
-<rect width="1140" height="350" fill="url(#bg)" rx="20"/>
-<rect x="590" y="0" width="530" height="350" fill="url(#dots)" opacity=".48"/>
-<g transform="translate(64 83) scale(1.65)">
-<rect width="40" height="40" rx="11" fill="#5249ee"/>
-<path fill="#b4f4ce" d="M11 10h18l-5.5 6H5.5Z"/>
-<path fill="#fff" d="M16 18h18.5l-6 6H22l6 7h-8l-6-7H9.8Z"/>
-</g>
-<g font-family="Inter,Arial,Microsoft YaHei,sans-serif" fill="#17192e">
-<text x="149" y="139" font-size="64" font-weight="700" letter-spacing="-2.5">Relay</text>
-<text x="64" y="213" font-size="33" font-weight="600">通过 SSH 切换 Agent 配置</text>
-<text x="64" y="263" font-size="23" fill="#565a78">本地模型网关 · 自动故障转移 · 一键回滚</text>
-</g>
-<svg x="615" y="10" width="490" height="328" class="artwork" viewBox="0 0 560 401" role="img" aria-label="Relay 将配置文件通过 SSH 传送到服务器"><defs><pattern id="_R_0_" width="32" height="18" patternUnits="userSpaceOnUse"><path d="M0 0 32 18M32 0 0 18" fill="none" stroke="#d6d7f5" stroke-width=".65"></path><circle cx="16" cy="9" r="1" fill="#c0c1ef"></circle></pattern></defs><path fill="url(#_R_0_)" d="M-10 210 275 46 570 210 272 386Z"></path><g fill="none" stroke="#b9b8f4" stroke-width="1.25"><path stroke-dasharray="4 6" d="M280 10V83 M-20 123 280 293 580 123 M-20 300 200 179 M580 300 360 179"></path><path transform="translate(28 156)" d="M-5 0H5M0-5V5"></path><path transform="translate(166 76)" d="M-5 0H5M0-5V5"></path><path transform="translate(388 76)" d="M-5 0H5M0-5V5"></path><path transform="translate(530 156)" d="M-5 0H5M0-5V5"></path><path transform="translate(47 310)" d="M-5 0H5M0-5V5"></path><path transform="translate(513 310)" d="M-5 0H5M0-5V5"></path><path transform="translate(194 338)" d="M-5 0H5M0-5V5"></path><path transform="translate(366 338)" d="M-5 0H5M0-5V5"></path></g><g><path d="M110 224V190Q110 181 122 174L254 99" fill="none" stroke="#d1ceff" stroke-width="7"></path><path d="M110 224V190Q110 181 122 174L254 99" fill="none" stroke="#8177f4" stroke-width="1.5"></path><circle r="4.5" fill="#574aec" stroke="white" stroke-width="2.5"><animateMotion dur="3.7s" repeatCount="indefinite" path="M110 224V190Q110 181 122 174L254 99"></animateMotion></circle></g><g><path d="M450 224V190Q450 181 438 174L306 99" fill="none" stroke="#d1ceff" stroke-width="7"></path><path d="M450 224V190Q450 181 438 174L306 99" fill="none" stroke="#8177f4" stroke-width="1.5"></path><circle r="4.5" fill="#574aec" stroke="white" stroke-width="2.5"><animateMotion dur="4.3s" repeatCount="indefinite" path="M450 224V190Q450 181 438 174L306 99"></animateMotion></circle></g><g><path d="M110 225 264 312Q280 321 296 312L450 225" fill="none" stroke="#d1ceff" stroke-width="7"></path><path d="M110 225 264 312Q280 321 296 312L450 225" fill="none" stroke="#8177f4" stroke-width="1.5"></path><circle r="4.5" fill="#574aec" stroke="white" stroke-width="2.5"><animateMotion dur="4.9s" repeatCount="indefinite" path="M110 225 264 312Q280 321 296 312L450 225"></animateMotion></circle></g><g><path d="M280 133V304" fill="none" stroke="#d1ceff" stroke-width="7"></path><path d="M280 133V304" fill="none" stroke="#8177f4" stroke-width="1.5"></path><circle r="4.5" fill="#574aec" stroke="white" stroke-width="2.5"><animateMotion dur="5.5s" repeatCount="indefinite" path="M280 133V304"></animateMotion></circle></g><g transform="translate(110 223) scale(.92)"><g><path d="M-80 18-6-22Q0-26 6-22L80 18Q90 24 80 30L6 72Q0 76-6 72L-80 30Q-90 24-80 18Z" fill="#7d76ef" opacity=".16"></path><g transform="translate(0 4)" stroke="#514e79" stroke-linejoin="round" stroke-width="1"><path fill="#2a2946" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#1f1f37" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#423f67" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#83e2c4" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#8580e8" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><g transform="translate(0 -21)" stroke="#514e79" stroke-linejoin="round" stroke-width="1"><path fill="#2a2946" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#1f1f37" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#423f67" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#83e2c4" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#8580e8" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><g transform="translate(0 -46)" stroke="#b0afe6" stroke-linejoin="round" stroke-width="1"><path fill="#e3e3ff" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#c5c5f5" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#fff" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#573fe6" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#aba8e5" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><g transform="matrix(.9 .5 -.9 .5 0 -46)" fill="none" stroke="#8682cb" stroke-width="3" stroke-linecap="round"><path d="M-18-12H18M-18 0H18M-18 12H18"></path></g></g></g><g transform="translate(450 223) scale(.92)"><g><path d="M-80 18-6-22Q0-26 6-22L80 18Q90 24 80 30L6 72Q0 76-6 72L-80 30Q-90 24-80 18Z" fill="#7d76ef" opacity=".16"></path><g transform="translate(0 0)" stroke="#b0afe6" stroke-linejoin="round" stroke-width="1"><path fill="#e3e3ff" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#c5c5f5" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#fff" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#573fe6" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#aba8e5" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><g transform="matrix(1 -.5 0 1 0 0)"><path d="M-33-72h47l21 21v66h-68Z" fill="#b0aeff" stroke="#847deb" stroke-width="2" stroke-linejoin="round"></path><path d="M-24-63h47l21 21v66h-68Z" fill="#fcfbff" stroke="#847deb" stroke-width="2" stroke-linejoin="round"></path><path d="M23-63v21h21" fill="#ccc7ff" stroke="#847deb" stroke-width="2" stroke-linejoin="round"></path><path stroke="#6055e8" stroke-width="4" stroke-linecap="round" fill="none" d="M2-30q-9 0-9 8v6q0 4-6 5 6 1 6 5v6q0 8 9 8m16-38q9 0 9 8v6q0 4 6 5-6 1-6 5v6q0 8-9 8"></path></g></g></g><g transform="translate(280 125) scale(1.2)"><g><path d="M-80 18-6-22Q0-26 6-22L80 18Q90 24 80 30L6 72Q0 76-6 72L-80 30Q-90 24-80 18Z" fill="#7d76ef" opacity=".16"></path><g transform="translate(0 4)" stroke="#b0afe6" stroke-linejoin="round" stroke-width="1"><path fill="#e3e3ff" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#c5c5f5" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#fff" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#573fe6" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#aba8e5" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><g transform="translate(0 -19)" stroke="#b0afe6" stroke-linejoin="round" stroke-width="1"><path fill="#e3e3ff" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#c5c5f5" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#fff" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#573fe6" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#aba8e5" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><g class="float-layer"><g transform="translate(0 -53)" stroke="#8074ed" stroke-linejoin="round" stroke-width="1"><path fill="#5347de" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#4539c1" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#7468ff" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#83e2c4" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#8580e8" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><g transform="matrix(2 1.12 -2 1.12 0 -53) translate(-20 -20)"><path fill="#b4f4ce" d="M11 10h18l-5.5 6H5.5Z"></path><path fill="#fff" d="M16 18h18.5l-6 6H22l6 7h-8l-6-7H9.8Z"></path></g></g></g></g><g transform="translate(280 306) scale(.72)"><g><path d="M-80 18-6-22Q0-26 6-22L80 18Q90 24 80 30L6 72Q0 76-6 72L-80 30Q-90 24-80 18Z" fill="#7d76ef" opacity=".16"></path><g transform="translate(0 0)" stroke="#514e79" stroke-linejoin="round" stroke-width="1"><path fill="#2a2946" d="M-70 0h70v58q-4 0-8-2l-57-32q-5-3-5-8Z"></path><path fill="#1f1f37" d="M70 0H0v58q4 0 8-2l57-32q5-3 5-8Z"></path><path fill="#423f67" d="M-65-7l57-32q8-4 16 0L65-7q10 7 0 14L8 39q-8 4-16 0L-65 7q-10-7 0-14Z"></path><path stroke="#83e2c4" stroke-width="4" stroke-linecap="round" d="m-57 19 1 .6m7 4 1 .6m7 4 1 .6"></path><path stroke="#8580e8" stroke-linecap="round" stroke-width="2.7" d="m60 18-17 10"></path></g><path stroke="#b4f4ce" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M-12-18V-4H-37M-14 6l20 11"></path></g></g><g fill="#655f9a" text-anchor="middle" font-size="12" letter-spacing="1.8" font-family="Consolas,monospace"><text x="110" y="312">SSH</text><text x="450" y="312">CONFIG</text><text x="280" y="386">AGENT</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1176" height="840" viewBox="0 0 1176 840" role="img" aria-labelledby="title desc">
+  <title id="title">Relay Switch · 本机工作区</title>
+  <desc id="desc">示例界面。Claude Code 与 Gemini CLI 直连，Codex 使用路由组，OpenCode 尚未配置。可切换方案、查看最近切换或连接 SSH 主机。</desc>
+  <defs>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2=".8">
+      <stop stop-color="#e6e9ff"/><stop offset=".54" stop-color="#e5e8f5"/><stop offset="1" stop-color="#d7eee9"/>
+    </linearGradient>
+    <linearGradient id="codex-g" x1=".3" y1="0" x2=".5" y2="1">
+      <stop stop-color="#af9efa"/><stop offset="1" stop-color="#395ff9"/>
+    </linearGradient>
+    <linearGradient id="gemini-g" x1=".8" y1="0" x2=".2" y2="1">
+      <stop stop-color="#d95a65"/><stop offset=".29" stop-color="#a472cb"/><stop offset=".61" stop-color="#527fea"/><stop offset="1" stop-color="#37b9ef"/>
+    </linearGradient>
+    <filter id="shadow" x="-12%" y="-12%" width="124%" height="133%">
+      <feDropShadow dx="0" dy="16" stdDeviation="17" flood-color="#182144" flood-opacity=".17"/>
+    </filter>
+    <g id="claude" stroke="#d86f47" stroke-linecap="round" stroke-width="3.5"><path d="M18 17V3" transform="rotate(4 18 18)"/><path d="M18 17V4" transform="rotate(32 18 18)"/><path d="M18 17V5" transform="rotate(59 18 18)"/><path d="M18 17V3" transform="rotate(87 18 18)"/><path d="M18 17V4" transform="rotate(115 18 18)"/><path d="M18 17V5" transform="rotate(142 18 18)"/><path d="M18 17V3" transform="rotate(170 18 18)"/><path d="M18 17V4" transform="rotate(198 18 18)"/><path d="M18 17V5" transform="rotate(226 18 18)"/><path d="M18 17V3" transform="rotate(253 18 18)"/><path d="M18 17V4" transform="rotate(281 18 18)"/><path d="M18 17V5" transform="rotate(309 18 18)"/><path d="M18 17V3" transform="rotate(336 18 18)"/></g>
+    <g id="codex">
+      <path fill="url(#codex-g)" d="M9 5Q12 1 18 3Q23 1 27 6Q34 8 33 15Q37 21 31 26Q30 32 23 32Q17 36 12 32Q5 32 4 25Q-1 21 3 15Q2 8 9 5"/>
+      <path d="M11 12l5 6-5 6m8-1h6" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <path id="gemini" fill="url(#gemini-g)" d="M18 0C19.3 10 25.8 16.8 36 18 25.8 19.2 19.3 26 18 36 16.7 26 10.2 19.2 0 18 10.2 16.8 16.7 10 18 0"/>
+    <g id="opencode"><path fill="#25262c" fill-rule="evenodd" d="M5 3h26v30H5zm6 6v18h14V9z"/><path fill="#bcbcc2" d="M11 15h14v12H11z"/></g>
+    <g id="more" fill="#686973"><circle r="1.75"/><circle r="1.75" cx="6"/><circle r="1.75" cx="12"/></g>
+    <g id="screen" class="line"><rect x="1" y="1" width="15" height="11" rx="1.5"/><path d="M8.5 12v3M5 15h7"/></g>
+    <style>
+      text {font-family: -apple-system, 'Segoe UI','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif; fill:#25262c; font-size:15px}
+      .brand {font-weight:700;font-size:18px}
+      .name {font-size:16px;font-weight:600}
+      .muted {font-size:14px;fill:#676974}
+      .caption {font-size:13px;fill:#5a5c68}
+      .indigo {font-size:14px;fill:#4949bd}
+      .value {font-weight:500}
+      .center {text-anchor:middle}
+      .panel {fill:#fff;stroke:#dfe0e6}
+      .line {fill:none;stroke:#656672;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+      .ruler {stroke:#e3e4e9;fill:none}
+    </style>
+  </defs>
+  <rect width="1176" height="840" rx="22" fill="url(#canvas)"/>
+  <g transform="translate(48 46)">
+    <rect width="1080" height="736" rx="15" fill="#f5f5f7" stroke="#b6b8c5" filter="url(#shadow)"/>
+    <g transform="translate(22 16) scale(.69)">
+      <rect width="40" height="40" rx="11" fill="#5249ee"/>
+      <path fill="#b4f4ce" d="M11 10h18l-5.5 6H5.5Z"/><path fill="#fff" d="M16 18h18.5l-6 6H22l6 7h-8l-6-7H9.8Z"/>
+    </g>
+    <text x="58" y="36" class="brand">Relay</text>
+    <rect x="240" y="14" width="76" height="34" rx="9" class="panel"/>
+    <g class="center">
+      <text x="278" y="36" class="value">Agent</text><text x="363" y="36">配置库</text>
+      <text x="451" y="36">供应商</text><text x="529" y="36">路由</text><text x="599" y="36">网关</text><text x="668" y="36">记录</text>
+    </g>
+    <g class="line">
+      <path d="M833 27v8h8v-8zm0 0h-3a3 3 0 1 1 3-3v3m8 0v-3a3 3 0 1 1 3 3h-3m0 8h3a3 3 0 1 1-3 3v-3m-8 0v3a3 3 0 1 1-3-3h3"/>
+      <path d="M866 36a8 8 0 1 0 .5-10l-2 2m0-6v6h6"/>
+      <path d="M898 25h5m5 0h7m-17 6h9m5 0h3m-17 6h3m5 0h9"/>
+      <circle cx="905" cy="25" r="2"/><circle cx="910" cy="31" r="2"/><circle cx="904" cy="37" r="2"/>
+      <path d="M967 22h10m36-5h10v10h-10zm39 0 10 10m0-10-10 10"/>
+    </g>
+    <use href="#screen" x="25" y="78"/>
+    <text x="52" y="92" class="name">本机</text><text x="97" y="92" class="muted">/　C:\Users\dev</text>
+    <rect x="934" y="68" width="123" height="36" rx="9" class="panel"/>
+    <path class="line" d="M950 79h15v14h-15zm3 4 3 3-3 3m5 0h4"/>
+    <text x="973" y="91">连接服务器</text>
+    <rect x="22" y="122" width="1036" height="312" rx="14" class="panel"/>
+    <path class="ruler" d="M22 200h1036M22 278h1036M22 356h1036"/>
+    <g transform="translate(0 122)">
+      <use href="#claude" transform="translate(45 23) scale(.83)"/>
+      <text x="91" y="34" class="name">Claude Code</text>
+      <circle cx="94" cy="53" r="3.4" fill="#199865"/>
+      <text x="104" y="58" class="muted">直连 · Anthropic · claude-sonnet-4-6</text>
+
+      <rect x="651" y="20" width="286" height="38" rx="8" fill="#f1f1f4"/>
+      <g transform="translate(664 30)"><text x="2" y="15" class="name" style="fill:#c5623b">A</text></g>
+      <text x="694" y="44" class="value">日常编程</text>
+      <path d="m911 38 4 4 4-4" class="line"/>
+      <rect x="954" y="28" rx="11" width="37" height="22" fill="#25262c"/>
+      <circle cx="980" cy="39" r="8.5" fill="white"/>
+      <use href="#more" x="1010" y="39"/>
+    </g>
+    <g transform="translate(0 200)">
+      <use href="#codex" transform="translate(45 23) scale(.83)"/>
+      <text x="91" y="34" class="name">Codex</text>
+      <circle cx="94" cy="53" r="3.4" fill="#199865"/>
+      <text x="104" y="58" class="muted">coding · 优先级故障转移 · 2 个目标</text>
+      <rect x="518" y="27" width="58" height="23" rx="6" fill="#f1f1f4"/><text x="547" y="43" class="caption center">high</text><rect x="582" y="27" width="54" height="23" rx="6" fill="#eeeffe"/><text x="609" y="43" class="indigo center">网关</text>
+      <rect x="651" y="20" width="286" height="38" rx="8" fill="#f1f1f4"/>
+      <g transform="translate(664 30)"><path d="M6 5h8m0 0-4-4m4 4-4 4M12 13H4m0 0 4-4m-4 4 4 4" class="line"/></g>
+      <text x="694" y="44" class="value">开发主备</text>
+      <path d="m911 38 4 4 4-4" class="line"/>
+      <rect x="954" y="28" rx="11" width="37" height="22" fill="#25262c"/>
+      <circle cx="980" cy="39" r="8.5" fill="white"/>
+      <use href="#more" x="1010" y="39"/>
+    </g>
+    <g transform="translate(0 278)">
+      <use href="#gemini" transform="translate(45 23) scale(.83)"/>
+      <text x="91" y="34" class="name">Gemini CLI</text>
+      <circle cx="94" cy="53" r="3.4" fill="#199865"/>
+      <text x="104" y="58" class="muted">直连 · Google · gemini-2.5-pro</text>
+
+      <rect x="651" y="20" width="286" height="38" rx="8" fill="#f1f1f4"/>
+      <g transform="translate(664 30)"><use href="#gemini" transform="scale(.5)"/></g>
+      <text x="694" y="44" class="value">长文分析</text>
+      <path d="m911 38 4 4 4-4" class="line"/>
+      <rect x="954" y="28" rx="11" width="37" height="22" fill="#25262c"/>
+      <circle cx="980" cy="39" r="8.5" fill="white"/>
+      <use href="#more" x="1010" y="39"/>
+    </g>
+    <g transform="translate(0 356)">
+      <use href="#opencode" transform="translate(45 23) scale(.83)"/>
+      <text x="91" y="34" class="name">OpenCode</text>
+      <circle cx="94" cy="53" r="3.4" fill="#b9bbc4"/>
+      <text x="104" y="58" class="muted">尚未配置</text>
+
+      <rect x="651" y="20" width="286" height="38" rx="8" fill="#f1f1f4"/>
+      <g transform="translate(664 30)"><path d="M4 7h12m-12 0 4-4m-4 4 4 4m8 1H4m12 0-4-4m4 4-4 4" class="line"/></g>
+      <text x="694" y="44" class="muted">选择配置或模型</text>
+      <path d="m911 38 4 4 4-4" class="line"/>
+      <rect x="954" y="28" rx="11" width="37" height="22" fill="#d9d9df"/>
+      <circle cx="965" cy="39" r="8.5" fill="white"/>
+      <use href="#more" x="1010" y="39"/>
+    </g>
+    <path class="line" d="m25 465 8-4 8 4-8 4zm0 4 8 4 8-4m-16 4 8 4 8-4"/>
+    <text x="50" y="474" class="name">方案</text>
+    <text x="1052" y="474" text-anchor="end" class="muted">＋ 保存当前方案</text>
+    <rect x="22" y="491" width="204" height="42" rx="21" fill="#fff" stroke="#7170d8"/>
+    <path class="line" d="m40 513 4 4 8-10"/><text x="61" y="518" class="value">日常开发</text>
+    <use href="#claude" transform="translate(131 504) scale(.45)"/><use href="#codex" transform="translate(153 504) scale(.45)"/>
+    <use href="#more" x="192" y="512"/>
+    <rect x="237" y="491" width="164" height="42" rx="21" class="panel"/>
+    <text x="256" y="518">代码审查</text><use href="#gemini" transform="translate(327 504) scale(.45)"/><use href="#more" x="366" y="512"/>
+    <path class="line" d="M26 568a8 8 0 1 1-1 6m0-10v6h6m3-3v5l3 2"/>
+    <text x="50" y="578" class="name">最近切换</text><text x="1052" y="578" class="muted" text-anchor="end">全部记录  ›</text>
+    <rect x="22" y="594" width="1036" height="88" rx="13" class="panel"/>
+    <path class="ruler" d="M22 638h1036"/>
+    <use href="#codex" transform="translate(39 607) scale(.5)"/><text x="67" y="621">Codex</text><text x="124" y="621" class="muted">切换到</text><text x="178" y="621" class="value">开发主备</text>
+    <use href="#claude" transform="translate(39 651) scale(.5)"/><text x="67" y="665">Claude Code</text><text x="168" y="665" class="muted">切换到</text><text x="223" y="665" class="value">日常编程</text>
+    <text x="904" y="621" class="muted">今天 10:26</text><text x="904" y="665" class="muted">今天 10:22</text>
+    <text x="1000" y="621" class="muted">↶ 撤销</text><text x="1000" y="665" class="muted">↶ 撤销</text>
+    <path class="ruler" d="M0 702h1080"/>
+    <use href="#screen" transform="translate(19 713) scale(.84)"/><text x="40" y="724" class="caption">本机 ﹀</text>
+    <circle cx="110" cy="719" r="3.5" fill="#199865"/><text x="121" y="724" class="caption">网关 17431</text>
+    <text x="1057" y="724" class="caption" text-anchor="end">快速切换  Ctrl K　　　锁定保险库</text>
+  </g>
 </svg>

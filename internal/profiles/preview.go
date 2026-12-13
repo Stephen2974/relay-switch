@@ -10,10 +10,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-var (
-	visibleModel = regexp.MustCompile(`^[\pL\pN_.:/@+-]{1,150}$`)
-	secretKey    = regexp.MustCompile(`(?i)pass|key|token|secret|auth`)
-)
+var secretKey = regexp.MustCompile(`(?i)pass|key|token|secret|auth|credential|account|email|session|user[_-]?id|client[_-]?id`)
 
 func redact(v any, key string, depth int) any {
 	if depth > 12 {
@@ -28,10 +25,23 @@ func redact(v any, key string, depth int) any {
 		return out
 	case string:
 		switch key {
-		case "model", "model_provider", "wire_api", "model_reasoning_effort", "selectedType",
+		case "model_reasoning_effort":
+			if knownEffort(x) {
+				return x
+			}
+		case "selectedType":
+			switch x {
+			case "gemini-api-key", "oauth-personal", "vertex-ai", "compute-default-credentials", "cloud-shell":
+				return x
+			}
+		case "wire_api":
+			if x == "responses" || x == "chat" {
+				return x
+			}
+		case "model", "model_provider",
 			"GEMINI_MODEL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL":
-			if visibleModel.MatchString(x) {
+			if modelIdentifier(x) {
 				return x
 			}
 		case "base_url", "baseURL", "ANTHROPIC_BASE_URL", "GOOGLE_GEMINI_BASE_URL":

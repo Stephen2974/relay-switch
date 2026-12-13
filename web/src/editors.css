@@ -1,0 +1,395 @@
+/* Compact editing surfaces. Container queries also handle a narrow desktop sheet. */
+.ed-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  color: var(--ink);
+  container-type: inline-size;
+  container-name: editor;
+}
+.ed-grid,
+.ed-section,
+.ed-file,
+.ed-model,
+.ed-tiers,
+.ed-effort {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 7px;
+}
+.ed-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.ed-grid.ed-source {
+  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+}
+.ed-form small {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.ed-form .field {
+  min-width: 0;
+  align-content: start;
+}
+.ed-form strong,
+.ed-form .field > span {
+  font-weight: 570;
+  font-size: 13px;
+}
+.ed-form input,
+.ed-form select,
+.ed-form textarea {
+  min-width: 0;
+}
+.ed-form input:not([type='checkbox'], [hidden]),
+.ed-form select {
+  padding-block: 7px;
+  font-size: 13px;
+  min-height: 36px;
+}
+.ed-form input[hidden] {
+  display: none;
+}
+.ed-pair,
+.ed-read {
+  display: flex;
+  min-height: 24px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ed-pair .button.text {
+  min-height: 24px;
+  font-size: 12px;
+  flex-shrink: 0;
+  padding-inline: 3px;
+}
+.ed-pair .button svg {
+  width: 14px;
+  height: 14px;
+}
+.ed-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  background: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ed-tabs button {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 4px;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.45;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.ed-tabs button:hover {
+  color: var(--ink);
+}
+.ed-tabs button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 1px 3px #1118270c;
+}
+.ed-tabs button svg {
+  width: 15px;
+  height: 15px;
+}
+.ed-model-input {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
+}
+.ed-model-input input {
+  flex: 1;
+  width: 100%;
+}
+.ed-model-input .button {
+  flex-shrink: 0;
+  font-size: 12px;
+  min-height: 36px;
+  padding: 0 11px;
+  gap: 5px;
+}
+.ed-model-input .button svg {
+  width: 15px;
+  height: 15px;
+}
+.ed-compact .ed-model-input .button {
+  width: 36px;
+  padding: 0;
+}
+.ed-model select {
+  text-overflow: ellipsis;
+}
+.ed-chain {
+  overflow-wrap: anywhere;
+}
+.ed-effort {
+  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+  gap: 14px;
+  align-items: end;
+}
+.ed-effort small {
+  max-width: 33ch;
+  margin-bottom: 1px;
+}
+.ed-form .ed-fold {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  font-size: 13px;
+}
+.ed-fold > summary {
+  color: var(--ink);
+  font-weight: 540;
+  cursor: pointer;
+}
+.ed-fold > summary::marker {
+  color: var(--muted);
+}
+.ed-fold > summary:hover {
+  color: var(--accent);
+}
+.ed-fold > summary span {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 6px;
+  font-weight: 400;
+}
+.ed-fold > :not(summary) {
+  margin-top: 12px;
+}
+.ed-tiers {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.ed-file code,
+.ed-count {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.ed-file code {
+  overflow-wrap: anywhere;
+}
+.ed-file textarea {
+  width: 100%;
+  resize: vertical;
+  color: var(--ink);
+  background: var(--faint);
+  tab-size: 2;
+  font: 12px/1.65 var(--mono);
+}
+.ed-file textarea.ed-dragging {
+  background: var(--tint);
+  border-color: var(--primary);
+}
+.ed-read {
+  padding: 12px;
+  background: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ed-read .button {
+  flex-shrink: 0;
+  font-size: 12px;
+  padding-inline: 10px;
+  min-height: 32px;
+}
+
+/* Each preset is a shortcut that fills the editable fields below it. */
+.ed-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ed-presets button {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.3;
+  min-height: 43px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 8px 10px;
+}
+.ed-presets button:hover {
+  background: var(--faint);
+  border-color: var(--muted);
+}
+.ed-presets button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--tint);
+  color: var(--accent);
+}
+.ed-presets button > svg:first-child {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--ink);
+}
+.ed-presets button .lucide {
+  margin-left: auto;
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+}
+
+.ed-count {
+  font-size: 11px;
+  margin-left: 5px;
+  font-weight: 500;
+}
+.ed-targets {
+  display: grid;
+  gap: 6px;
+}
+.ed-target {
+  display: grid;
+  grid-template-columns: 31px minmax(0, 40fr) minmax(0, 60fr) 87px;
+  align-items: start;
+  gap: 8px;
+  padding: 7px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--faint);
+}
+.ed-target[data-over='true'] {
+  border-color: var(--primary);
+  background: var(--tint);
+}
+.ed-reorder,
+.ed-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+}
+.ed-handle {
+  gap: 3px;
+  cursor: grab;
+  user-select: none;
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.ed-handle:active {
+  cursor: grabbing;
+}
+.ed-handle svg {
+  width: 14px;
+  height: 14px;
+}
+.ed-reorder .icon-button {
+  width: 29px;
+  height: 29px;
+}
+.ed-reorder .icon-button svg {
+  width: 15px;
+  height: 15px;
+}
+.ed-section .button.ed-add {
+  border-style: dashed;
+  font-size: 13px;
+  min-height: 35px;
+}
+@container editor (max-width: 560px) {
+  .ed-presets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ed-grid.ed-source {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+  .ed-grid.ed-source .ed-pair {
+    min-height: 18px;
+  }
+  .ed-target {
+    grid-template-columns: 30px minmax(0, 1fr) 87px;
+  }
+  .ed-target .ed-model {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
+  .ed-target .ed-reorder {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .ed-tabs button {
+    font-size: 12px;
+    gap: 5px;
+  }
+}
+@container editor (max-width: 425px) {
+  .ed-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .ed-grid,
+  .ed-tiers,
+  .ed-effort {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .ed-read {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .ed-tabs button svg {
+    display: none;
+  }
+  .ed-effort small {
+    max-width: none;
+  }
+}
+@container editor (max-width: 300px) {
+  .ed-presets button {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  .ed-presets button .lucide {
+    display: none;
+  }
+  .ed-tabs button {
+    font-size: 11px;
+    padding-inline: 1px;
+  }
+  .ed-target {
+    grid-template-columns: minmax(0, 1fr) 87px;
+    gap: 5px;
+  }
+  .ed-target .ed-reorder {
+    grid-column: 2;
+  }
+  .ed-target .ed-model {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+  .ed-target select {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .ed-handle {
+    justify-content: flex-start;
+  }
+}

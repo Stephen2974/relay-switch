@@ -1,197 +1,364 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  Box, Cable, CheckCircle2, ChevronRight, FileCode2, History, LoaderCircle, LockKeyhole,
-  Menu, Monitor, Network, RadioTower, RefreshCw, Rocket, Server, ShieldCheck, X, type LucideIcon,
+  CheckCircle2,
+  ChevronDown,
+  Command,
+  LoaderCircle,
+  LockKeyhole,
+  Minus,
+  Monitor,
+  Radio,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  Square,
+  SquareTerminal,
+  X,
 } from 'lucide-react'
-import { ApiError, request, type State } from './api'
+import { ApiError, request, type Preview, type Selection, type State } from './api'
 import { SessionContext, useSession, type DialogSpec, type Page, type Session } from './context'
-import { Alert, Brand, Button, Dialog, FormButtons, IconButton, PageTitle } from './ui'
-import { checkEndpoint, Deployment, HistoryPanel, PreviewDialog, SelectDialog } from './Deploy'
+import { AgentHome, Capture, Picker, PresetEditor } from './Agents'
 import { Gateway, KeyDialog, TokenDialog } from './Gateway'
-import { Profiles, Providers, Routes, Servers } from './Library'
+import { Profiles, Providers, Routes } from './Library'
 import { ProfileEditor } from './ProfileEditor'
 import { ProviderEditor, RouteEditor } from './RoutingEditors'
 import { ServerEditor } from './ServerEditor'
-import { Vault } from './Vault'
+import { Connect, HistoryPanel, PreviewDialog, Recovery, Rollback, Switcher, TrimHistory } from './Workspace'
+import { Settings, Unlock, fastSwitch, toTray } from './Vault'
+import { native } from './native'
+import { Alert, Brand, Button, Dialog, FormButtons, IconButton, ReadProgress } from './ui'
 
-const nav: { heading: string, items: { page: Page, name: string, icon: LucideIcon }[] }[] = [
-  {heading: '工作区', items: [
-    {page: 'deploy', name: '远程部署', icon: Rocket},
-    {page: 'servers', name: '服务器', icon: Server},
-    {page: 'profiles', name: '配置文件', icon: FileCode2},
-    {page: 'history', name: '部署历史', icon: History},
-  ]},
-  {heading: '模型网关', items: [
-    {page: 'providers', name: '供应商', icon: Box},
-    {page: 'routes', name: '路由组', icon: Network},
-    {page: 'gateway', name: '本地网关', icon: RadioTower},
-  ]},
+const tabs: [Page, string][] = [
+  ['agents', 'Agent'],
+  ['profiles', '配置库'],
+  ['providers', '供应商'],
+  ['routes', '路由'],
+  ['gateway', '网关'],
+  ['history', '记录'],
 ]
-const progress: Record<string, string> = {
-  'servers/check': '正在测试连接', 'servers/tunnel': '正在更新隧道',
-  'deploy': '正在部署', rollback: '正在回滚', recover: '正在处理', lock: '正在锁定',
-}
 
 function Modal({ spec }: { spec: DialogSpec }) {
   const { state, mutate } = useSession()
+  // React may remove the dialog before the webview restores focus. Only
+  // intervene if no other control has taken focus after the stack changes.
+  useLayoutEffect(() => {
+    const trigger = document.activeElement
+    return () =>
+      queueMicrotask(() => {
+        if (
+          trigger instanceof HTMLElement &&
+          trigger.isConnected &&
+          document.activeElement === document.body
+        ) {
+          trigger.focus({ preventScroll: true })
+        }
+      })
+  }, [])
   switch (spec.kind) {
-    case 'server': return <ServerEditor {...spec} />
-    case 'profile': return <ProfileEditor {...spec} />
-    case 'provider': return <ProviderEditor {...spec} />
-    case 'route': return <RouteEditor {...spec} />
-    case 'select': return <SelectDialog {...spec} />
-    case 'preview': return <PreviewDialog {...spec} />
-    case 'key': return <KeyDialog />
-    case 'token': return <TokenDialog {...spec} />
-    case 'rollback': {
-      const server = state.servers.find(s => s.id === spec.item.serverId)
-      const available = server && state.history.some(h => h.id === spec.item.id && h.canRollback)
-      return <Dialog title="回滚部署" actions={<FormButtons danger label="确认回滚" disabled={!available} />}
-        onSubmit={() => { if (available) mutate('rollback', {id: spec.item.id}, '已恢复部署前的配置，请重新启动 Agent') }}>
-        {available ? <>
-          <p>将 <strong>{server.name}</strong> 恢复到部署「{spec.item.profileName}」之前的状态。</p>
-          <code>{checkEndpoint(server)}</code>
-          {server.name !== spec.item.serverName && <small>部署时此服务器名为「{spec.item.serverName}」。</small>}
-        </> : <Alert tone="error">此记录已无法回滚，请刷新部署历史。</Alert>}
-        <Alert tone="warning">回滚会还原原有文件并移除此部署新建的文件。若检测到远端内容已变化，操作将中止。</Alert>
-        {spec.item.paths.map(path => <code key={path}>{path}</code>)}
-      </Dialog>
-    }
+    case 'unlock':
+      return <Unlock then={spec.then} />
+    case 'settings':
+      return <Settings />
+    case 'switcher':
+      return <Switcher />
+    case 'pick':
+      return <Picker {...spec} />
+    case 'capture':
+      return <Capture {...spec} />
+    case 'preset':
+      return <PresetEditor {...spec} />
+    case 'connect':
+      return <Connect />
+    case 'server':
+      return <ServerEditor {...spec} />
+    case 'profile':
+      return <ProfileEditor {...spec} />
+    case 'provider':
+      return <ProviderEditor {...spec} />
+    case 'route':
+      return <RouteEditor {...spec} />
+    case 'preview':
+      return <PreviewDialog {...spec} />
+    case 'rollback':
+      return <Rollback item={spec.item} />
+    case 'trim':
+      return <TrimHistory />
+    case 'key':
+      return <KeyDialog />
+    case 'token':
+      return <TokenDialog {...spec} />
     case 'delete': {
       const revoke = spec.collection === 'keys'
-      return <Dialog title={revoke ? '撤销网关密钥' : '删除记录'} actions={<FormButtons danger label={revoke ? '确认撤销' : '确认删除'} />}
-        onSubmit={() => mutate(spec.collection + '/delete', {id: spec.id}, revoke ? '网关密钥已撤销' : '已删除')}>
-        <p>确定{revoke ? '撤销' : '删除'}「{spec.name}」吗？此操作无法撤销。</p>
-        {spec.collection === 'servers' && <Alert tone="warning">同时删除本机上的该主机备份和部署历史、撤销关联网关密钥并关闭隧道。已下发的远端文件会保留，如需恢复请先回滚。</Alert>}
-        {revoke && <Alert tone="warning">使用此密钥的应用将无法再发起网关请求。</Alert>}
-      </Dialog>
+      return (
+        <Dialog
+          title={revoke ? '撤销网关密钥' : '删除记录'}
+          actions={<FormButtons label={revoke ? '确认撤销' : '确认删除'} danger />}
+          onSubmit={() =>
+            mutate(spec.collection + '/delete', { id: spec.id }, revoke ? '网关密钥已撤销' : '已删除')
+          }
+        >
+          <p>
+            确定{revoke ? '撤销' : '删除'}「{spec.name}」吗？此操作无法撤销。
+          </p>
+          {spec.collection === 'servers' && (
+            <Alert tone="warning">
+              本机上的这台主机备份和切换记录也会被删除，关联密钥将撤销，隧道会关闭。远端文件会保留。
+            </Alert>
+          )}
+          {revoke && <Alert tone="warning">使用此密钥的应用将无法再发起请求。</Alert>}
+        </Dialog>
+      )
     }
     case 'stopTunnel':
-      return <Dialog title="关闭反向隧道" actions={<FormButtons danger label="关闭隧道" />}
-        onSubmit={() => mutate('servers/tunnel', {id: spec.item.id, enabled: false}, '隧道已关闭')}>
-        <p>关闭后，{spec.item.name} 上使用此隧道的 Agent 将失去网关连接。</p>
-      </Dialog>
+      return (
+        <Dialog
+          title="关闭反向隧道"
+          actions={<FormButtons label="关闭隧道" danger />}
+          onSubmit={() => mutate('servers/tunnel', { id: spec.item.id, enabled: false }, '隧道已关闭')}
+        >
+          <p>关闭后，{spec.item.name} 上使用这条隧道的 Agent 会失去网关连接。</p>
+        </Dialog>
+      )
     case 'discard':
-      return <Dialog title="放弃中断记录" actions={<FormButtons danger label="确认放弃" />}
-        onSubmit={() => mutate('recover', {discard: true}, '已放弃中断记录')}>
-        <Alert tone="warning">将删除此次中断的恢复记录，远端文件保持现状，可能存在未完成的写入。请先确认已手动处理远端配置。</Alert>
-      </Dialog>
+      return (
+        <Dialog
+          title="放弃中断备份"
+          actions={<FormButtons label="确认放弃" danger />}
+          onSubmit={() => mutate('recover', { discard: true }, '已放弃中断备份')}
+        >
+          <Alert tone="warning">本次恢复记录会被删除，已经写入的文件会保留。请先确认已手动处理。</Alert>
+        </Dialog>
+      )
     case 'lock':
-      return <Dialog title="锁定本地保险库" actions={<FormButtons label="锁定保险库" icon={LockKeyhole} />}
-        onSubmit={() => mutate('lock', {}, '')}>
-        <p>锁定会退出全部会话，停止网关转发并关闭 SSH 隧道。重新解锁后，将尝试恢复已开启的隧道。直连配置不受影响。</p>
-      </Dialog>
+      return (
+        <Dialog
+          title="锁定保险库"
+          actions={<FormButtons label="锁定" icon={LockKeyhole} />}
+          onSubmit={() => mutate('lock', {}, '')}
+        >
+          <p>锁定会结束管理连接、停止网关转发并关闭隧道。直连配置不受影响。</p>
+          {state.remembered && <small>本机自动解锁也将取消。</small>}
+        </Dialog>
+      )
+    case 'quit':
+      return (
+        <Dialog
+          title="退出 Relay Switch"
+          actions={<FormButtons label="退出应用" />}
+          onSubmit={() => void native.quit()}
+        >
+          <p>退出会关闭 SSH 隧道并停止本机网关。使用网关的 Agent 会暂停访问模型。</p>
+        </Dialog>
+      )
   }
 }
 
-function Recovery() {
-  const { state: {pending, servers}, busy, open, mutate } = useSession()
-  if (!pending) return null
-  const server = servers.find(item => item.id === pending.serverId)
-  return <Alert tone="warning">
-    <strong>检测到中断的部署 · {server?.name ?? '无法定位服务器'} / {pending.profileName}</strong>
-    {server && <p><code>{checkEndpoint(server)}</code></p>}
-    <p>其他变更已暂停。Relay 会核对远端内容，匹配后恢复备份。若文件已被另行修改，请先在服务器上手动处理。</p>
-    <p>{pending.paths.join(' · ')}</p>
-    <div className="actions">
-      <Button disabled={!!busy || !server} onClick={() => mutate('recover', {}, '中断的部署已恢复')}>检查并恢复</Button>
-      {server && <>
-        <Button disabled={!!busy} onClick={() => open({ kind: 'server', item: server })}>更新 SSH 凭据</Button>
-        <Button disabled={!!busy} onClick={() => mutate('servers/check', { id: server.id }, 'SSH 与 SFTP 连接正常')}>测试连接</Button>
-      </>}
-      <Button disabled={!!busy} variant="ghost" onClick={() => open({kind: 'discard'})}>放弃记录</Button>
+function WindowActions({ platform }: { platform?: string }) {
+  if (platform !== 'windows') return null
+  return (
+    <div className="window-buttons">
+      <button aria-label="最小化" onClick={() => void native.minimize()}>
+        <Minus />
+      </button>
+      <button aria-label="最大化或还原" onClick={() => void native.maximize()}>
+        <Square />
+      </button>
+      <button className="quit" aria-label="关闭窗口" onClick={() => void native.close()}>
+        <X />
+      </button>
     </div>
-  </Alert>
+  )
 }
 
-function Workspace({ page, offline, dialogs, refresh, message, clearError }: {
-  page: Page, offline: boolean, dialogs: DialogSpec[], refresh: () => void, message: string, clearError: () => void
+function Shell({
+  page,
+  dialogs,
+  networkError,
+  success,
+  dismiss,
+}: {
+  page: Page
+  dialogs: DialogSpec[]
+  networkError: boolean
+  success: string
+  dismiss: () => void
 }) {
-  const { state, busy, error, navigate, open } = useSession()
-  const [menu, setMenu] = useState(false)
-  const group = nav.find(g => g.items.some(i => i.page === page))!
-  const name = group.items.find(i => i.page === page)!.name
-  const go = (p: Page) => { setMenu(false); navigate(p) }
+  const { state, busy, open, navigate, refresh, error, run, reload, notice } = useSession()
+  const { workspace: w } = state
+  const locked = state.initialized && !state.unlocked
+  const pane = useRef<HTMLElement>(null)
   useEffect(() => {
-    document.title = name + ' · Relay'
-    window.scrollTo?.(0, 0)
-  }, [name])
+    if (pane.current) pane.current.scrollTop = 0
+  }, [page, w.id])
   useEffect(() => {
-    if (!menu) return
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(false) }
-    document.addEventListener('keydown', escape)
-    return () => document.removeEventListener('keydown', escape)
-  }, [menu])
-  const counts = {servers: state.servers.length, profiles: state.profiles.length, providers: state.providers.length, routes: state.routes.length}
-  return <div className="workspace">
-    {menu && <button className="menu-shade" aria-label="收起侧栏" onClick={() => setMenu(false)} />}
-    <aside className={menu ? 'rail shown' : 'rail'}>
-      <div className="rail-title"><Brand /><IconButton className="menu-toggle" icon={X} label="关闭导航" onClick={() => setMenu(false)} /></div>
-      <nav aria-label="主导航">
-        {nav.map(g => <div key={g.heading} className="nav-group">
-          <h2>{g.heading}</h2>
-          {g.items.map(({page: p, name: text, icon: Icon}) => <button key={p} onClick={() => go(p)}
-            aria-current={p === page ? 'page' : undefined}>
-            <Icon />{text}
-            {p in counts && <span>{counts[p as keyof typeof counts]}</span>}
-          </button>)}
-        </div>)}
-      </nav>
-      <div className="rail-bottom">
-        <button className="rail-status" onClick={() => go('gateway')}>
-          <span><span className={offline ? 'dot offline' : 'dot'} />{offline ? '本地服务离线' : '本地网关'}</span>
-          <code>127.0.0.1:{state.gatewayPort}</code>
-          <span><Cable />{state.servers.filter(s => s.tunnel === 'online').length} 条在线隧道</span>
-        </button>
-        <Button variant="ghost" icon={LockKeyhole} disabled={!!busy} onClick={() => { setMenu(false); open({kind: 'lock'}) }}>锁定保险库</Button>
-      </div>
-    </aside>
-    <main className="main">
-      <div className="toolbar">
-        <div className="crumb"><IconButton className="menu-toggle" label="打开导航" icon={Menu} onClick={() => setMenu(true)} />
-          <Monitor className="desktop-icon" /><span>{group.heading}</span><ChevronRight /><strong>{name}</strong></div>
-        <div className="actions">
-          {busy && !dialogs.length && <small className="inline" role="status"><LoaderCircle className="spin" />{busy}</small>}
-          <span className="unlocked"><ShieldCheck />本地保险库已解锁</span>
-          <IconButton icon={RefreshCw} label="刷新状态" disabled={!!busy} onClick={refresh} />
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return
+      const k = e.code === 'Comma' ? ',' : e.key.toLowerCase()
+      if (!['l', 'k', 'p', 'r', ',', '1', '2', '3', '4', '5', '6'].includes(k)) return
+      e.preventDefault()
+      if (locked || busy || dialogs.length || state.pending) return
+      if (k === 'l' && state.unlocked) open({ kind: 'lock' })
+      if (k === 'k' && w.online) open({ kind: 'switcher' })
+      if (k === 'p' && e.shiftKey) open({ kind: 'connect' })
+      if (k === 'r') refresh()
+      if (k === ',') open({ kind: 'settings' })
+      if (Number(k)) navigate(tabs[Number(k) - 1][0])
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [busy, dialogs, open, locked, navigate, refresh, state, w.online])
+  return (
+    <div className={'shell ' + state.platform}>
+      <header className="title-bar">
+        <Brand />
+        {!locked && (
+          <>
+            <nav aria-label="主导航" inert={!!busy || !!state.pending}>
+              {tabs.map(([id, label], i) => (
+                <button
+                  key={id}
+                  title={label + ' · ' + (state.platform === 'darwin' ? '⌘' : 'Ctrl') + ' ' + (i + 1)}
+                  aria-current={page === id ? 'page' : undefined}
+                  onClick={() => navigate(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <div className="toolbar">
+              <IconButton
+                label="快速切换"
+                icon={Command}
+                disabled={!!busy || !!state.pending || !w.online}
+                onClick={() => open({ kind: 'switcher' })}
+              />
+              <IconButton label="刷新当前配置" icon={RefreshCw} disabled={!!busy} onClick={refresh} />
+              <IconButton
+                label="设置"
+                icon={Settings2}
+                disabled={!!busy || !!state.pending}
+                onClick={() => open({ kind: 'settings' })}
+              />
+            </div>
+          </>
+        )}
+        <WindowActions platform={state.platform} />
+      </header>
+      {locked ? (
+        <Unlock locked />
+      ) : (
+        <>
+          <main className="scroll-pane" ref={pane}>
+            <div className="content">
+              {networkError && <Alert tone="error">桌面服务暂时未响应，正在尝试重新连接。</Alert>}
+              {!state.gatewayOnline && (
+                <Alert tone="warning">
+                  网关端口 {state.gatewayPort} 不可用。直连和文件切换仍可使用。
+                  <Button
+                    variant="text"
+                    onClick={() =>
+                      run('正在重试', async () => {
+                        const ok = await native.retryGateway()
+                        const result = ok ? '本地网关已启动' : '端口仍不可用，请关闭其他网关或更换端口。'
+                        await reload(result)
+                        notice(result)
+                      })
+                    }
+                  >
+                    重试
+                  </Button>
+                </Alert>
+              )}
+              {!dialogs.length && error && (
+                <div className="error-banner">
+                  <Alert tone="error">{error}</Alert>
+                  <IconButton label="关闭提示" icon={X} onClick={dismiss} />
+                </div>
+              )}
+              <Recovery />
+              {(state.vaultBytes || 0) > 192 * 1024 * 1024 && !state.pending && (
+                <Alert tone="warning">保险库已使用超过 75% 容量。可在「记录」中清理不再需要的备份。</Alert>
+              )}
+              <div className="page-body" inert={!!state.pending || !!busy}>
+                {page === 'agents' && <AgentHome />}
+                {page === 'profiles' && <Profiles />}
+                {page === 'providers' && <Providers />}
+                {page === 'routes' && <Routes />}
+                {page === 'gateway' && <Gateway />}
+                {page === 'history' && <HistoryPanel />}
+              </div>
+            </div>
+          </main>
+          <footer className="status-bar" inert={!!busy || !!state.pending}>
+            <button
+              className={'target-status ' + (w.local ? 'local' : w.online ? 'remote' : 'offline')}
+              title={w.endpoint}
+              onClick={() => open({ kind: 'connect' })}
+            >
+              {w.local ? <Monitor /> : <SquareTerminal />}
+              <strong>{w.local ? '本机' : (w.online ? 'SSH · ' : '离线 · ') + w.name}</strong>
+              <ChevronDown />
+            </button>
+            <button onClick={() => navigate('gateway')}>
+              <Radio />
+              <i className={'dot ' + (state.gatewayOnline && state.unlocked ? 'green' : '')} />
+              网关 {state.gatewayOnline ? state.gatewayPort : '离线'}
+            </button>
+            {!!state.servers.filter((s) => s.tunnel === 'online').length && (
+              <button onClick={() => navigate('gateway')}>
+                {state.servers.filter((s) => s.tunnel === 'online').length} 条隧道
+              </button>
+            )}
+            <span className="right" />
+            {busy && (
+              <span className="inline" role="status">
+                <LoaderCircle className="spin" />
+                {busy}
+              </span>
+            )}
+            <button onClick={() => open({ kind: 'switcher' })} disabled={!w.online}>
+              快速切换 <kbd>{state.platform === 'darwin' ? '⌘' : 'Ctrl'} K</kbd>
+            </button>
+            <button onClick={() => open({ kind: state.unlocked ? 'lock' : 'unlock' })}>
+              {state.unlocked ? <ShieldCheck /> : <LockKeyhole />}
+              {state.unlocked ? '锁定保险库' : '设置保险库'}
+            </button>
+          </footer>
+        </>
+      )}
+      {dialogs.length === 0 && <ReadProgress />}
+      {dialogs.map((spec, i) => (
+        <Modal key={i + spec.kind} spec={spec} />
+      ))}
+      {success && !dialogs.length && !locked && (
+        <div role="status" className="toast">
+          <CheckCircle2 />
+          {success}
         </div>
-      </div>
-      <div className="content">
-        {offline && <Alert tone="error">无法连接本地服务，当前内容可能已过期。正在尝试重新连接。</Alert>}
-        {!dialogs.length && error && <div className="error-banner"><Alert tone="error">{error}</Alert>
-          <IconButton icon={X} label="关闭提示" onClick={clearError} /></div>}
-        <Recovery />
-        <div className="page-body" inert={!!state.pending || !!busy}>
-        {page === 'deploy' && <Deployment />}
-        {page === 'servers' && <Servers />}
-        {page === 'profiles' && <Profiles />}
-        {page === 'providers' && <Providers />}
-        {page === 'routes' && <Routes />}
-        {page === 'gateway' && <Gateway />}
-        {page === 'history' && <>
-          <PageTitle title="部署历史" subtitle="查看远端写入记录，恢复每个 Agent 的上一次配置。" />
-          <HistoryPanel full />
-        </>}
-        </div>
-      </div>
-    </main>
-    {dialogs.map((spec, i) => <Modal key={i + spec.kind} spec={spec} />)}
-    {message && !dialogs.length && <div className="toast" role="status"><CheckCircle2 />{message}</div>}
-  </div>
+      )}
+    </div>
+  )
 }
 
+type Followup = { profileId: string; targetId: string } | { serverId: string }
+class RefreshPending extends Error {}
 export function App() {
   const [state, setState] = useState<State>()
-  const [page, setPage] = useState<Page>('deploy')
-  const [serverId, selectServer] = useState('')
-  const [profileId, selectProfile] = useState('')
+  const [page, setPage] = useState<Page>('agents')
   const [busy, setBusy] = useState('')
   const [dialogs, setDialogs] = useState<DialogSpec[]>([])
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [success, notice] = useState('')
   const [offline, setOffline] = useState(false)
+  const [completed, setCompleted] = useState('')
+  const [queued, queue] = useState<Followup>()
   const sequence = useRef(0)
   const running = useRef(false)
+  const started = useRef(false)
+  const reset = useCallback(() => {
+    setDialogs([])
+    setError('')
+  }, [])
   const reload = useCallback(async () => {
     const index = ++sequence.current
     try {
@@ -199,80 +366,305 @@ export function App() {
       if (index !== sequence.current) return next
       setState(next)
       setOffline(false)
-      if (!next.unlocked) {
-        setDialogs([]); selectServer(''); selectProfile(''); setPage('deploy'); setMessage('')
-        document.title = 'Relay · Agent 配置中心'
+      setCompleted('')
+      if (next.initialized && !next.unlocked) {
+        setDialogs([])
+        setPage('agents')
+        notice('')
+        queue(undefined)
       }
-      if (next.unlocked) {
-        selectServer(id => next.servers.some(s => s.id === id) ? id : next.servers[0]?.id ?? '')
-        selectProfile(id => next.profiles.some(p => p.id === id) ? id : next.profiles[0]?.id ?? '')
-      }
-      if (next.pending) setDialogs(current => current.filter(d => d.kind === 'discard' || d.kind === 'lock' ||
-        (d.kind === 'server' && !!d.item && d.item.id === next.pending?.serverId)))
+      if (next.pending)
+        setDialogs((dialogs) =>
+          dialogs.filter(
+            (d) =>
+              d.kind === 'discard' ||
+              d.kind === 'lock' ||
+              (d.kind === 'server' && d.item?.id === next.pending?.serverId),
+          ),
+        )
       return next
     } catch (reason) {
-      if (sequence.current === index) setOffline(true)
+      if (index === sequence.current) setOffline(true)
       throw reason
     }
   }, [])
-  useEffect(() => {
-    const poll = () => { if (!running.current && !document.hidden) void reload().catch(() => {}) }
-    void reload().catch(() => {})
-    const timer = setInterval(poll, 5000)
-    document.addEventListener('visibilitychange', poll)
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', poll) }
-  }, [reload])
-  useEffect(() => {
-    if (!message) return
-    const timer = setTimeout(() => setMessage(''), 3800)
-    return () => clearTimeout(timer)
-  }, [message])
-  const run: Session['run'] = async (label, fn) => {
-    if (running.current) return
-    running.current = true
-    ++sequence.current
-    setBusy(label); setError(''); setMessage('')
-    try { await fn() }
-    catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : '无法完成操作，请刷新后重试。')
-      await reload().catch(() => {})
-    } finally { running.current = false; setBusy('') }
-  }
-  const refresh = () => void run('刷新中', async () => { await reload() })
-  if (!state) return <main className="loading"><Brand />
-    {offline ? <><p>无法连接本地 Relay 服务。</p><Button onClick={refresh}>重新连接</Button></> : <LoaderCircle className="spin" />}</main>
-  if (!state.unlocked) return <Vault initialized={state.initialized} busy={busy}
-    error={offline ? '本地服务暂时离线，请确认 Relay 正在运行。' : error}
-    unlock={password => void run('解锁中', async () => {
-      await request('unlock', {password})
-      const next = await reload()
-      if (!next.unlocked) setError('无法建立会话，请确认浏览器已允许本机 Cookie。')
-    })} />
-
-  const close = () => { setError(''); setDialogs(current => current.slice(0, -1)) }
-  const session: Session = {
-    state, busy, error, run, selectServer, selectProfile, close,
-    selectedServer: state.servers.find(s => s.id === serverId),
-    selectedProfile: state.profiles.find(p => p.id === profileId),
-    navigate: p => { setError(''); setPage(p) },
-    notice: setMessage,
-    open: d => { setError(''); setDialogs(current => [...current, d]) },
-    replace: d => {
+  // The write was acknowledged. Retry the status read once, never the write.
+  // If the desktop stays unreachable, prevent further actions on stale data.
+  const afterWrite = useCallback(
+    async (message = '操作已完成') => {
+      try {
+        return await reload().catch(() => reload())
+      } catch {
+        setCompleted(message)
+        throw new RefreshPending()
+      }
+    },
+    [reload],
+  )
+  const run: Session['run'] = useCallback(
+    async (label, fn) => {
+      if (running.current) return
+      running.current = true
+      ++sequence.current
+      setBusy(label)
       setError('')
-      setDialogs(current => [...current.slice(0, -1), d])
-      if (d.kind === 'token') void reload().catch(() => {})
+      notice('')
+      try {
+        await fn()
+      } catch (reason) {
+        if (reason instanceof RefreshPending) {
+          reset()
+          queue(undefined)
+          return
+        }
+        if (!(reason instanceof ApiError && reason.status === 499))
+          setError(reason instanceof ApiError ? reason.message : '操作未完成，请刷新后重试。')
+        await reload().catch(() => {})
+      } finally {
+        running.current = false
+        setBusy('')
+      }
+    },
+    [reload, reset],
+  )
+  useEffect(() => {
+    void reload().catch(() => {})
+    const poll = () => {
+      if (!running.current && !document.hidden) void reload().catch(() => {})
+    }
+    const timer = setInterval(poll, 6000)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [reload])
+  // A manual reconnect or a poll may be the first successful desktop reply.
+  useEffect(() => {
+    if (!state || busy || started.current) return
+    started.current = true
+    if (state.platform !== 'linux') void native.background(toTray()).catch(() => {})
+    if (state.initialized || !state.workspace.local) return
+    const current = sequence.current
+    void request('inspect', { serverId: state.workspace.id })
+      .then(() => {
+        if (current === sequence.current && !running.current) void reload().catch(() => {})
+      })
+      .catch(() => {
+        if (current === sequence.current) setError('未能读取本机配置，请点击「刷新当前配置」重试。')
+      })
+  }, [busy, reload, state])
+  useEffect(() => {
+    if (!success) return
+    const timer = setTimeout(() => notice(''), 3600)
+    return () => clearTimeout(timer)
+  }, [success])
+  const open = useCallback(
+    (spec: DialogSpec) => {
+      const needVault =
+        !state?.unlocked &&
+        !['unlock', 'settings', 'quit', 'switcher', 'pick', 'connect', 'preset'].includes(spec.kind)
+      setError('')
+      setDialogs((all) => [...all, needVault ? { kind: 'unlock', then: spec } : spec])
+    },
+    [state?.unlocked],
+  )
+  const refresh = useCallback(
+    () =>
+      void run('正在刷新', async () => {
+        // During startup the connection screen already owns the retry error.
+        if (!state || completed) {
+          await reload().catch(() => {})
+          return
+        }
+        if (state.workspace.online && (state.unlocked || !state.initialized)) {
+          await request('inspect', { serverId: state.workspace.id })
+        }
+        await reload()
+      }),
+    [run, reload, state, completed],
+  )
+  useEffect(() => {
+    const focus = () => {
+      if (
+        !state ||
+        completed ||
+        !state.unlocked ||
+        !state.workspace.local ||
+        dialogs.length ||
+        running.current ||
+        state.pending
+      )
+        return
+      const ref = sequence.current
+      void request('inspect', { serverId: state.workspace.id })
+        .then(() => {
+          if (!running.current && ref === sequence.current) void reload().catch(() => {})
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('focus', focus)
+    return () => window.removeEventListener('focus', focus)
+  }, [state, completed, reload, dialogs])
+  useEffect(
+    () =>
+      native.onCommand((command) => {
+        if (command === 'locked' || command === 'lock-warning') {
+          reset()
+          void reload().catch(() => {})
+          if (command === 'lock-warning') setError('自动解锁凭据未能移除。请解锁后在设置中重新关闭自动解锁。')
+          return
+        }
+        if (
+          !state ||
+          completed ||
+          (state.initialized && !state.unlocked) ||
+          state.pending ||
+          running.current ||
+          dialogs.length
+        )
+          return
+        if (command === 'switch' && state.workspace.online) open({ kind: 'switcher' })
+        if (command === 'connect') open({ kind: 'connect' })
+      }),
+    [completed, dialogs, open, reload, reset, state],
+  )
+  const connect = useCallback(
+    (id?: string) =>
+      void run(id ? '正在连接 SSH' : '正在返回本机', async () => {
+        await request(id ? 'workspaces/connect' : 'workspaces/local', id ? { serverId: id } : {})
+        setPage('agents')
+        const next = await afterWrite(id ? 'SSH 已连接' : '已返回本机')
+        reset()
+        notice(id ? '已连接 ' + next.workspace.name : '已返回本机')
+      }),
+    [afterWrite, reset, run],
+  )
+  const review = useCallback(
+    (selection: Selection, force = false) =>
+      void run('正在核对文件', async () => {
+        if (!state?.workspace.online) {
+          setError('目标已断开，请关闭窗口后重新连接。')
+          return
+        }
+        const targetId = state.workspace.id
+        const preview = await request<Preview>('preview', { serverId: targetId, ...selection })
+        if (
+          state.workspace.local &&
+          preview.quickSafe &&
+          fastSwitch() &&
+          !force &&
+          !('restoreAgent' in selection) &&
+          !('presetId' in selection)
+        ) {
+          await request('switch', { previewId: preview.previewId })
+          const done = '已切换到「' + preview.name + '」。请新开 Agent 会话。'
+          await afterWrite(done)
+          reset()
+          notice(done)
+        } else {
+          open({ kind: 'preview', targetId, preview, selection })
+        }
+      }),
+    [state, run, afterWrite, reset, open],
+  )
+  useEffect(() => {
+    if (busy || !queued) return
+    queue(undefined)
+    if (!state?.unlocked || state.pending) return
+    if ('serverId' in queued) connect(queued.serverId)
+    // Saving a profile is local. Don't preview it if SSH dropped during the
+    // save, or if a refresh now points to a different workspace.
+    else if (state.workspace.online && state.workspace.id === queued.targetId)
+      review({ profileId: queued.profileId }, true)
+  }, [busy, queued, connect, review, state])
+  // A newly issued token is visible exactly once. Keep it available for
+  // copying before displaying the status retry screen.
+  if (!state || (completed && !dialogs.some((d) => d.kind === 'token')))
+    return (
+      <div className="loading">
+        <Brand />
+        {completed ? (
+          <>
+            <p role="status">{completed}</p>
+            <p>暂时无法读取最新状态。无需重复提交。</p>
+            <Button loading={!!busy} onClick={refresh}>
+              刷新状态
+            </Button>
+          </>
+        ) : offline ? (
+          <>
+            <p>无法连接桌面服务。</p>
+            <Button loading={!!busy} onClick={refresh}>
+              重新连接
+            </Button>
+          </>
+        ) : (
+          <LoaderCircle className="spin" />
+        )}
+        <WindowActions
+          platform={state?.platform ?? (navigator.userAgent.includes('Windows') ? 'windows' : undefined)}
+        />
+      </div>
+    )
+  const close = () => {
+    setError('')
+    setDialogs((all) => all.slice(0, -1))
+  }
+  const session: Session = {
+    state,
+    busy,
+    error,
+    open,
+    close,
+    reset,
+    notice,
+    reload: afterWrite,
+    run,
+    review,
+    connect,
+    refresh,
+    selectedServer: state.servers.find((s) => s.id === state.workspace.id),
+    selectServer: (serverId) => queue({ serverId }),
+    selectProfile: (profileId) => queue({ profileId, targetId: state.workspace.id }),
+    navigate: (next) => {
+      setError('')
+      setPage(next)
+    },
+    replace: (d) => {
+      setError('')
+      setDialogs((all) => [...all.slice(0, -1), d])
+      if (d.kind === 'token') void afterWrite('网关密钥已创建').catch(() => {})
     },
     mutate: (path, body, success, done) => {
-      void run(progress[path] || (path.endsWith('/delete') ? '正在删除' : '正在保存'), async () => {
-        const saved = await request<{id?: string}>(path, body)
-        await reload()
-        if (done) done(saved.id)
-        else close()
-        setMessage(success)
-      })
+      void run(
+        path.endsWith('/delete')
+          ? '正在删除'
+          : path === 'rollback'
+            ? '正在撤销'
+            : path === 'lock'
+              ? '正在锁定'
+              : '正在保存',
+        async () => {
+          const saved = await request<{ id?: string }>(path, body)
+          await afterWrite(success || '保险库已锁定')
+          if (done) done(saved.id)
+          else if (['rollback', 'recover', 'lock', 'presets/delete'].includes(path)) reset()
+          else close()
+          notice(success)
+        },
+      )
     },
   }
-  return <SessionContext.Provider value={session}>
-    <Workspace page={page} offline={offline} dialogs={dialogs} refresh={refresh} message={message} clearError={() => setError('')} />
-  </SessionContext.Provider>
+  return (
+    <SessionContext.Provider value={session}>
+      <Shell
+        page={page}
+        dialogs={dialogs}
+        networkError={offline}
+        success={success}
+        dismiss={() => setError('')}
+      />
+    </SessionContext.Provider>
+  )
 }

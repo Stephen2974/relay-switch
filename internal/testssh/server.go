@@ -21,6 +21,7 @@ import (
 type Options struct {
 	PublicKey       ssh.PublicKey
 	DenyForward     bool
+	DenySFTP        bool
 	FailRename      string // home-relative destination
 	Symlink         string // simulate symlink attributes on Windows too
 	DenyPrivateMode bool
@@ -30,6 +31,7 @@ type Fixture struct {
 	Server        remote.Server
 	Home          string
 	PasswordCalls atomic.Int32
+	PauseSFTP     atomic.Bool
 	Forwards      atomic.Int32
 	options       Options
 	root          *os.Root
@@ -169,8 +171,12 @@ func (f *Fixture) serve(conn net.Conn, config *ssh.ServerConfig) {
 			if req == nil {
 				return
 			}
-			if req.Type != "subsystem" || ssh.Unmarshal(req.Payload, &subsystem) != nil || subsystem.Name != "sftp" {
+			if f.options.DenySFTP || req.Type != "subsystem" || ssh.Unmarshal(req.Payload, &subsystem) != nil || subsystem.Name != "sftp" {
 				req.Reply(false, nil)
+				return
+			}
+			if f.PauseSFTP.Load() {
+				ssh.DiscardRequests(reqs)
 				return
 			}
 			req.Reply(true, nil)

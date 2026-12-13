@@ -2,7 +2,7 @@ package control
 
 import (
 	"context"
-	"crypto/subtle"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -24,25 +24,32 @@ type restoreJob struct {
 // Service serializes management writes and publishes immutable gateway snapshots.
 // Inference never waits for an SSH operation or a vault write.
 type Service struct {
-	mu       sync.Mutex
-	data     *database
-	file     *vault.File
-	path     string
-	sessions map[string]string
-	attempts []time.Time
-	checked  map[string]bool
-	previews map[string]preview
-	jobs     map[string]restoreJob
-	tunnels  *remote.Tunnels
-	port     int
-	config   atomic.Pointer[gateway.Config]
-	Gateway  *gateway.Gateway
+	mu                      sync.Mutex
+	closed                  bool
+	lookupMu                sync.Mutex
+	cancelLookup            context.CancelFunc
+	data                    *database
+	file                    *vault.File
+	path                    string
+	home, localID, activeID string
+	ssh                     *remote.Session
+	summaries               map[string]status
+	gatewayOffline          bool
+	attempts                []time.Time
+	checked                 map[string]bool
+	previews                map[string]preview
+	jobs                    map[string]restoreJob
+	tunnels                 *remote.Tunnels
+	port                    int
+	config                  atomic.Pointer[gateway.Config]
+	Gateway                 *gateway.Gateway
 }
 
-func New(dir string, gatewayPort int) *Service {
+func New(dir, home string, gatewayPort int) *Service {
+	identity := localIdentity(home)
 	s := &Service{
-		path:     filepath.Join(dir, "relay.vault"),
-		sessions: map[string]string{}, checked: map[string]bool{}, previews: map[string]preview{},
+		path:    filepath.Join(dir, "relay.vault"),
+		localID: identity, activeID: identity, home: home, summaries: map[string]status{}, checked: map[string]bool{}, previews: map[string]preview{},
 		jobs: map[string]restoreJob{}, tunnels: remote.NewTunnels(gatewayPort), port: gatewayPort,
 	}
 	s.Gateway = gateway.New(s.config.Load)
@@ -50,20 +57,46 @@ func New(dir string, gatewayPort int) *Service {
 }
 
 func (s *Service) Close() {
+	s.interruptLookup()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed = true
 	s.lock()
 	s.Gateway.Close()
+}
+
+// A lock request from the system tray and a normal shutdown must not wait for
+// a stalled SSH handshake or model-list request. Never interrupt a file commit.
+func (s *Service) interruptLookup() {
+	s.lookupMu.Lock()
+	defer s.lookupMu.Unlock()
+	if s.cancelLookup != nil {
+		s.cancelLookup()
+	}
+}
+
+// Called with s.mu held, so only one cancellable lookup can exist at a time.
+func (s *Service) lookupContext(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	s.lookupMu.Lock()
+	s.cancelLookup = cancel
+	s.lookupMu.Unlock()
+	return ctx, func() {
+		cancel()
+		s.lookupMu.Lock()
+		s.cancelLookup = nil
+		s.lookupMu.Unlock()
+	}
 }
 
 func (s *Service) lock() {
 	s.config.Store(nil)
 	s.Gateway.Reset()
-	for sid := range s.jobs {
-		s.cancelRestore(sid)
-	}
-	s.tunnels.Close()
-	clear(s.sessions)
+	s.stopTunnels()
+	s.disconnect()
 	clear(s.checked)
 	clear(s.previews)
 	if s.file != nil {
@@ -93,65 +126,75 @@ func (s *Service) cancelRestore(sid string) {
 	}
 }
 
-func (s *Service) unlock(password, cookie string) (string, string, error) {
+func (s *Service) stopTunnels() {
+	for sid := range s.jobs {
+		s.cancelRestore(sid)
+	}
+	s.tunnels.Close()
+}
+
+func (s *Service) unlock(ctx context.Context, password string) error {
+	if s.file != nil {
+		return conflict("保险库已解锁。")
+	}
 	now := time.Now()
 	for len(s.attempts) > 0 && now.Sub(s.attempts[0]) > 30*time.Second {
 		s.attempts = s.attempts[1:]
 	}
 	if len(s.attempts) >= 6 {
-		return "", "", problem{429, "尝试次数过多，请在 30 秒后重试。"}
+		return problem{429, "尝试次数过多，请在 30 秒后重试。"}
 	}
-	if s.file == nil {
-		data := empty()
-		f, err := vault.Open(s.path, password, data)
-		if err != nil {
-			if err == vault.ErrAuth {
-				s.attempts = append(s.attempts, now)
-				return "", "", problem{401, err.Error()}
-			}
-			return "", "", err
+	data := empty()
+	f, err := vault.Open(s.path, password, data)
+	if err != nil {
+		if errors.Is(err, vault.ErrAuth) {
+			s.attempts = append(s.attempts, now)
+			return problem{401, err.Error()}
 		}
-		for i, v := range data.Servers {
-			if v.Bindings == nil {
-				data.Servers[i].Bindings = map[string]binding{}
-			}
+		return err
+	}
+	for i, v := range data.Servers {
+		if v.Bindings == nil {
+			data.Servers[i].Bindings = map[string]binding{}
 		}
-		s.file, s.data = f, data
-		s.config.Store(data.gatewayConfig())
+	}
+	s.addLocal(data)
+	s.attempts = nil
+	s.file, s.data = f, data
+	s.config.Store(data.gatewayConfig(s.localID, s.port))
+	if !s.gatewayOffline {
 		for _, srv := range data.Servers {
-			if srv.Enabled {
+			if !srv.Local && srv.Enabled {
 				s.restore(srv.Server)
 			}
 		}
-	} else if !s.file.Check(password) {
-		s.attempts = append(s.attempts, now)
-		return "", "", problem{401, vault.ErrAuth.Error()}
 	}
-	s.attempts = nil
-	known := false
-	for _, v := range s.sessions {
-		if cookie == v {
-			known = true
-			break
-		}
-	}
-	if !known {
-		cookie = secret()
-	}
-	if len(s.sessions) >= 32 {
-		for sid := range s.sessions {
-			delete(s.sessions, sid)
-			break
-		}
-	}
-	sid := secret()
-	s.sessions[sid] = cookie
-	return sid, cookie, nil
+	s.scan(ctx)
+	return nil
 }
 
-func (s *Service) valid(session, cookie string) bool {
-	want, ok := s.sessions[session]
-	return ok && s.data != nil && subtle.ConstantTimeCompare([]byte(want), []byte(cookie)) == 1
+// SetGatewayAvailable decouples the desktop lifecycle from an optional
+// loopback listener. A port conflict must not prevent ordinary local switches.
+func (s *Service) SetGatewayAvailable(available bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.gatewayOffline = !available
+	if !available {
+		// Never forward remote credentials to whoever binds the released
+		// port next. Keep Enabled in the vault for a successful retry.
+		s.stopTunnels()
+		return
+	}
+	if s.data != nil {
+		for _, v := range s.data.Servers {
+			if !v.Local && v.Enabled {
+				s.restore(v.Server)
+			}
+		}
+	}
 }
 
 func (s *Service) commit(next *database) error {
@@ -159,7 +202,7 @@ func (s *Service) commit(next *database) error {
 		return err
 	}
 	s.data = next
-	s.config.Store(next.gatewayConfig())
+	s.config.Store(next.gatewayConfig(s.localID, s.port))
 	clear(s.previews)
 	return nil
 }
@@ -174,10 +217,17 @@ func (s *Service) save(section string, body []byte) (object, error) {
 		return nil, err
 	}
 	if section == "servers" {
+		if ref == s.activeID && s.ssh != nil {
+			// Editing a host invalidates the SSH session. Remain in the offline
+			// workspace; switching the write destination implicitly would be unsafe.
+			s.ssh.Close()
+			s.ssh = nil
+			clear(s.summaries)
+		}
 		delete(s.checked, ref)
 		s.cancelRestore(ref)
 		s.tunnels.Stop(ref)
-		if v := next.server(ref); v.Enabled {
+		if v := next.server(ref); v.Enabled && !s.gatewayOffline {
 			s.restore(v.Server)
 		}
 	}
@@ -185,6 +235,9 @@ func (s *Service) save(section string, body []byte) (object, error) {
 }
 
 func (s *Service) remove(section, ref string) error {
+	if section == "servers" && ref == s.activeID {
+		return conflict("请先返回本机，再删除当前服务器。")
+	}
 	next := s.data.clone()
 	if err := next.remove(section, ref); err != nil {
 		return err
@@ -203,8 +256,11 @@ func (s *Service) remove(section, ref string) error {
 func (s *Service) tunnel(ctx context.Context, ref string, enable bool) error {
 	next := s.data.clone()
 	v := next.server(ref)
-	if v == nil {
+	if v == nil || v.Local {
 		return missing
+	}
+	if enable && s.gatewayOffline {
+		return conflict("网关端口不可用。")
 	}
 	s.cancelRestore(ref)
 	if enable {
@@ -227,10 +283,13 @@ func (s *Service) tunnel(ctx context.Context, ref string, enable bool) error {
 }
 
 // Explicit projection avoids exposing raw settings, secrets or recovery data.
-func (s *Service) state(authorized bool) object {
-	_, err := os.Stat(s.path)
+func (s *Service) state() object {
+	authorized := s.data != nil
+	info, err := os.Lstat(s.path)
 	out := object{
+		"workspace": s.workspace(), "gatewayOnline": !s.gatewayOffline, "presets": []preset{},
 		"initialized": !os.IsNotExist(err), "unlocked": authorized, "gatewayPort": s.port,
+		"vaultBytes": int64(0), "historyCount": 0,
 		"servers": []object{}, "providers": []object{}, "keys": []object{}, "routes": []object{},
 		"profiles": []object{}, "history": []object{}, "pending": nil,
 		"stats": object{"requests": 0, "failures": 0, "active": 0, "inputTokens": 0, "outputTokens": 0,
@@ -239,10 +298,19 @@ func (s *Service) state(authorized bool) object {
 	if !authorized {
 		return out
 	}
+	if err == nil && info.Mode().IsRegular() {
+		out["vaultBytes"] = info.Size()
+	}
 	out["stats"] = s.Gateway.Stats()
 	d := s.data
+	if d.Presets != nil {
+		out["presets"] = d.Presets
+	}
 	add := func(k string, row object) { out[k] = append(out[k].([]object), row) }
 	for _, v := range d.Servers {
+		if v.Local {
+			continue
+		}
 		active := map[string]string{}
 		for agent, b := range v.Bindings {
 			active[agent] = b.ProfileID
@@ -251,14 +319,14 @@ func (s *Service) state(authorized bool) object {
 		add("servers", object{
 			"id": v.ID, "name": v.Name, "host": v.Host, "port": v.Port, "username": v.Username,
 			"auth": v.Auth, "keyPath": v.KeyPath, "fingerprint": v.Fingerprint, "tunnelPort": v.TunnelPort,
-			"tunnel": status, "connected": s.checked[v.ID] || status == "online", "active": active,
+			"tunnel": status, "connected": v.ID == s.activeID && s.online(), "active": active,
 			"hasPassword": v.Password != "", "hasPassphrase": v.Passphrase != "",
 		})
 	}
 	for _, v := range d.Profiles {
 		add("profiles", object{"id": v.ID, "name": v.Name, "agent": v.Agent, "mode": v.Mode,
 			"providerId": v.ProviderID, "model": v.Model, "routeId": v.RouteID,
-			"hasConfig": v.Config != "", "hasAuthConfig": v.AuthConfig != ""})
+			"effort": v.Effort, "haiku": v.Haiku, "sonnet": v.Sonnet, "opus": v.Opus, "hasConfig": v.Config != "", "hasAuthConfig": v.AuthConfig != ""})
 	}
 	for _, v := range d.Providers {
 		add("providers", object{"id": v.ID, "name": v.Name, "protocol": v.Protocol, "baseUrl": v.BaseURL, "hasKey": v.APIKey != ""})
@@ -269,11 +337,23 @@ func (s *Service) state(authorized bool) object {
 	for _, v := range d.Keys {
 		add("keys", object{"id": v.ID, "label": v.Label, "routeId": v.RouteID, "created": v.Created})
 	}
+	historyCount := 0
 	for _, e := range d.History {
+		if e.ServerID == s.activeID {
+			historyCount++
+		}
+		if v := d.server(e.ServerID); v != nil && v.Local && e.ServerID != s.localID {
+			continue
+		}
+		canRollback := d.canRollback(e) && e.safeGatewayRestore()
+		if prior := e.restoreBinding(); prior != nil && prior.Key != nil {
+			canRollback = canRollback && !s.gatewayOffline && !prior.portMismatch(e.ServerID == s.localID, s.port)
+		}
 		add("history", object{"id": e.ID, "serverId": e.ServerID, "serverName": e.ServerName, "profileId": e.ProfileID,
 			"profileName": e.ProfileName, "agent": e.Agent, "time": e.Time, "action": e.Action,
-			"paths": e.Paths, "canRollback": d.canRollback(e)})
+			"batchId": e.BatchID, "paths": e.Paths, "canRollback": canRollback})
 	}
+	out["historyCount"] = historyCount
 	if e := d.Pending; e != nil {
 		name := e.ServerName
 		if srv := d.server(e.ServerID); srv != nil {

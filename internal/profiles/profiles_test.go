@@ -210,6 +210,19 @@ func TestOpenCodeExistingFormat(t *testing.T) {
 	}
 }
 
+func TestOpenCodeFormatForFreshAccounts(t *testing.T) {
+	path := Paths["opencode"][0]
+	p := Profile{Agent: "opencode", Mode: "direct"}
+	doc := jsonDoc(t, deploy(t, p, nil, gateway)[path])
+	if lookup(doc, []string{"provider", "relay", "npm"}) != "@ai-sdk/openai-compatible" || doc["providers"] != nil {
+		t.Fatal("fresh config should work in both client generations")
+	}
+	mixed := `{"provider":{},"providers":{}}`
+	if _, err := Render(p, map[string]*string{path: &mixed}, gateway, modelID, credential); err == nil {
+		t.Fatal("ambiguous OpenCode config must not be updated automatically")
+	}
+}
+
 func TestEmptyHome(t *testing.T) {
 	for agent := range Paths {
 		deploy(t, Profile{Agent: agent, Mode: "gateway"}, nil, gateway)

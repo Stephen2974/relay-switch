@@ -14,6 +14,9 @@ build/
 .env*
 *.log
 *.vault
+*.dpapi
+relay.lock
+WebView2/
 *.pem
 *.key
 *.spec

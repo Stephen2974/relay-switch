@@ -24,6 +24,7 @@ import (
 
 type server struct {
 	remote.Server
+	Local    bool               `json:"local,omitempty"`
 	Bindings map[string]binding `json:"bindings"`
 	Enabled  bool               `json:"enabled"`
 	Deployed bool               `json:"deployed"`
@@ -32,9 +33,18 @@ type binding struct {
 	ProfileID    string       `json:"profileId"`
 	DeploymentID string       `json:"deploymentId"`
 	Key          *gateway.Key `json:"key"`
+	Revision     string       `json:"revision,omitempty"`
+	LocalPort    int          `json:"localPort,omitempty"`
+}
+
+// A remote Agent always uses the server's tunnel port. Local Agent files
+// instead contain the listener port in effect at the time of deployment.
+func (b binding) portMismatch(local bool, port int) bool {
+	return local && b.Key != nil && b.LocalPort != port
 }
 
 type eventInfo struct {
+	BatchID     string   `json:"batchId,omitempty"`
 	ID          string   `json:"id"`
 	ServerID    string   `json:"serverId"`
 	ServerName  string   `json:"serverName"`
@@ -50,9 +60,22 @@ type event struct {
 	Before   map[string]*string `json:"before,omitempty"`
 	After    map[string]*string `json:"after,omitempty"`
 	Previous *binding           `json:"previous"`
+	// An explicit trim may have dropped the actual pre-Relay baseline.
+	Truncated bool `json:"truncated,omitempty"`
+	// A manually truncated chain may still have to reactivate a managed
+	// credential in Before. This terminal binding has no prior deployment.
+	RestoreGateway *binding `json:"restoreGateway,omitempty"`
+}
+
+func (e event) restoreBinding() *binding {
+	if e.Previous != nil {
+		return e.Previous
+	}
+	return e.RestoreGateway
 }
 
 type database struct {
+	Presets   []preset           `json:"presets"`
 	Servers   []server           `json:"servers"`
 	Profiles  []profiles.Profile `json:"profiles"`
 	Providers []gateway.Provider `json:"providers"`
@@ -70,6 +93,7 @@ func empty() *database {
 // backup file contents and previous bindings are immutable after insertion.
 func (d *database) clone() *database {
 	next := *d
+	next.Presets = slices.Clone(d.Presets)
 	next.Servers = slices.Clone(d.Servers)
 	for i, s := range d.Servers {
 		next.Servers[i].Bindings = maps.Clone(s.Bindings)
@@ -94,7 +118,7 @@ func conflict(msg string) error { return problem{409, msg} }
 var (
 	missing            = problem{404, "找不到对应的记录，请刷新后重试。"}
 	invalid            = problem{422, "请检查输入的名称、地址、端口和模型标识。"}
-	pendingIssue       = problem{409, "请先处理中断的部署。"}
+	pendingIssue       = problem{409, "请先处理中断的切换。"}
 	hostPattern        = regexp.MustCompile(`^[a-zA-Z0-9._:-]{1,253}$`)
 	fingerprintPattern = regexp.MustCompile(`^SHA256:[a-zA-Z0-9+/]{43}$`)
 	aliasPattern       = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
@@ -114,6 +138,14 @@ func validName(name string) bool {
 }
 func validHost(host string, port int) bool {
 	return hostPattern.MatchString(host) && port > 0 && port <= 65535
+}
+
+// [1m] is a Claude Code client hint, not an upstream model identifier.
+func validAgentModel(agent, model string) bool {
+	if agent == "claude" && len(model) <= 200 {
+		model = strings.TrimSuffix(model, "[1m]")
+	}
+	return modelPattern.MatchString(model)
 }
 
 func lookup[T any](items []T, match func(T) bool) *T {
@@ -141,11 +173,17 @@ func (d *database) history(id string) *event {
 	return lookup(d.History, func(v event) bool { return v.ID == id })
 }
 
-func (d *database) gatewayConfig() *gateway.Config {
+func (d *database) gatewayConfig(localID string, port int) *gateway.Config {
 	cfg := &gateway.Config{Providers: d.Providers, Routes: d.Routes, Keys: slices.Clone(d.Keys)}
 	for _, s := range d.Servers {
+		if s.Local && s.ID != localID {
+			continue
+		}
 		for _, b := range s.Bindings {
-			if b.Key != nil {
+			// A stale local credential may be sent to a different program on
+			// the old port. Never authorize it on the new listener. Port zero
+			// is used only to detect managed credentials during import.
+			if b.Key != nil && (port == 0 || !b.portMismatch(s.Local, port)) {
 				cfg.Keys = append(cfg.Keys, *b.Key)
 			}
 		}
@@ -169,10 +207,10 @@ func (d *database) walk(fn func(*server, string, binding) error) error {
 					return err
 				}
 				h := records[b.DeploymentID]
-				if h == nil || h.Previous == nil {
+				if b.DeploymentID == "" || h == nil || h.restoreBinding() == nil {
 					break
 				}
-				b = *h.Previous
+				b = *h.restoreBinding()
 			}
 		}
 	}
@@ -180,6 +218,17 @@ func (d *database) walk(fn func(*server, string, binding) error) error {
 }
 
 func (d *database) validate() error {
+	for _, p := range d.Presets {
+		if len(p.Picks) == 0 {
+			return bad("请至少选择一个 Agent 的配置。")
+		}
+		for agent, id := range p.Picks {
+			profile := d.profile(id)
+			if profile == nil || profile.Agent != agent {
+				return conflict("方案「" + p.Name + "」仍在使用此配置，请先调整方案。")
+			}
+		}
+	}
 	groups := map[string]bool{}
 	for _, r := range d.Routes {
 		if !aliasPattern.MatchString(r.Name) || len(r.Targets) == 0 || len(r.Targets) > 32 || (r.Strategy != "priority" && r.Strategy != "round_robin") {
@@ -207,7 +256,7 @@ func (d *database) validate() error {
 		switch p.Mode {
 		case "direct":
 			v := d.provider(p.ProviderID)
-			if v == nil || v.Protocol != profiles.Protocols[p.Agent] || !modelPattern.MatchString(p.Model) {
+			if v == nil || v.Protocol != profiles.Protocols[p.Agent] || !validAgentModel(p.Agent, p.Model) {
 				return conflict("直连配置需要同协议的供应商和模型名称。")
 			}
 		case "gateway":
@@ -226,11 +275,11 @@ func (d *database) validate() error {
 	}
 	return d.walk(func(_ *server, agent string, b binding) error {
 		if p := d.profile(b.ProfileID); p == nil || p.Agent != agent {
-			return conflict("当前部署或回滚记录仍依赖此配置。")
+			return conflict("当前工作区或切换备份仍在使用此配置。")
 		}
 		if b.Key != nil {
 			if g, ok := groups[b.Key.RouteID]; !ok || g != (agent == "gemini") {
-				return conflict("当前部署或回滚记录仍依赖此路由。")
+				return conflict("当前工作区或切换备份仍在使用此路由。")
 			}
 		}
 		return nil
@@ -251,7 +300,7 @@ func (d *database) saveServer(s remote.Server) error {
 		return bad("隧道端口需在 1024–65535 之间。")
 	}
 	old := d.server(s.ID)
-	if old == nil {
+	if old == nil || old.Local {
 		return missing
 	}
 	changed := !sameIdentity(old.Server, s)
@@ -259,7 +308,7 @@ func (d *database) saveServer(s remote.Server) error {
 		return conflict("中断恢复期间只能修改目标服务器的认证信息。")
 	}
 	if changed && old.Deployed {
-		return conflict("此服务器已部署过配置，请新增服务器以免备份恢复到其他主机。")
+		return conflict("此服务器已有切换记录。请另行添加服务器，以免将备份恢复到其他主机。")
 	}
 	if old.TunnelPort != s.TunnelPort {
 		err := d.walk(func(srv *server, _ string, b binding) error {
@@ -348,6 +397,25 @@ func (d *database) save(section string, body []byte) (string, error) {
 	dup := func(ident, name string) bool { return ident != meta.ID && strings.EqualFold(name, meta.Name) }
 	duplicate := conflict("名称已存在，请更换名称。")
 	switch section {
+	case "presets":
+		var p preset
+		if json.Unmarshal(body, &p) != nil {
+			return "", invalid
+		}
+		for _, v := range d.Presets {
+			if dup(v.ID, v.Name) {
+				return "", duplicate
+			}
+		}
+		if fresh {
+			d.Presets = append(d.Presets, preset{ID: meta.ID})
+		}
+		old := d.preset(meta.ID)
+		if old == nil {
+			return "", missing
+		}
+		p.ID, p.Name = meta.ID, meta.Name
+		*old = p
 	case "servers":
 		s := remote.Server{Port: 22, TunnelPort: 17431}
 		if json.Unmarshal(body, &s) != nil {
@@ -393,7 +461,7 @@ func (d *database) save(section string, body []byte) (string, error) {
 			return "", invalid
 		}
 		for _, v := range d.Profiles {
-			if dup(v.ID, v.Name) {
+			if p.Agent == v.Agent && dup(v.ID, v.Name) {
 				return "", duplicate
 			}
 		}
@@ -458,8 +526,13 @@ func (d *database) remove(section, ref string) error {
 		return missing
 	}
 	switch section {
+	case "presets":
+		if d.preset(ref) == nil {
+			return missing
+		}
+		d.Presets = slices.DeleteFunc(d.Presets, func(p preset) bool { return p.ID == ref })
 	case "servers":
-		if d.server(ref) == nil {
+		if srv := d.server(ref); srv == nil || srv.Local {
 			return missing
 		}
 		d.Servers = slices.DeleteFunc(d.Servers, func(s server) bool { return s.ID == ref })

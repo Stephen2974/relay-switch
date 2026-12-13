@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -19,64 +18,48 @@ import (
 const address = "http://127.0.0.1:17430"
 const password = "fixture-pass-123"
 
-type browser struct {
-	t       *testing.T
-	svc     *Service
-	handler http.Handler
-	cookie  *http.Cookie
-	session string
+type desktop struct {
+	t   *testing.T
+	svc *Service
 }
 
-func newBrowser(t *testing.T) *browser {
+func newDesktop(t *testing.T) *desktop {
 	t.Helper()
-	svc := New(t.TempDir(), 17431)
+	svc := New(t.TempDir(), t.TempDir(), 17431)
 	t.Cleanup(svc.Close)
-	return &browser{t: t, svc: svc, handler: svc.Handler(17430, nil)}
+	return &desktop{t: t, svc: svc}
 }
 
-func (b *browser) call(path string, body any, status int) object {
+func (b *desktop) call(path string, body any, status int) object {
 	b.t.Helper()
+	if body == nil {
+		body = object{}
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	method := "POST"
-	if path == "state" {
-		method = "GET"
+	response := b.svc.Call(b.t.Context(), path, string(raw))
+	if response.Status != status {
+		b.t.Fatalf("%s got %d want %d: %v", path, response.Status, status, response.Data["detail"])
 	}
-	req := httptest.NewRequest(method, address+"/api/"+path, bytes.NewReader(raw))
-	req.Header.Set("Origin", address)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Relay", "1")
-	req.Header.Set("X-Relay-Session", b.session)
-	if b.cookie != nil {
-		req.AddCookie(b.cookie)
-	}
-	out := httptest.NewRecorder()
-	b.handler.ServeHTTP(out, req)
-	if out.Code != status {
-		b.t.Fatalf("%s got %d want %d: %s", path, out.Code, status, out.Body.String())
-	}
-	var res object
-	if err = json.Unmarshal(out.Body.Bytes(), &res); err != nil {
+	raw, err = json.Marshal(response.Data)
+	if err != nil {
 		b.t.Fatal(err)
 	}
-	if path == "unlock" && status == 200 {
-		b.cookie = out.Result().Cookies()[0]
-		if !b.cookie.HttpOnly || b.cookie.SameSite != http.SameSiteStrictMode {
-			b.t.Fatal("cookie protection missing")
-		}
-		b.session = res["session"].(string)
+	var result object
+	if err = json.Unmarshal(raw, &result); err != nil {
+		b.t.Fatal(err)
 	}
-	return res
+	return result
 }
 
-func (b *browser) login() { b.t.Helper(); b.call("unlock", object{"password": password}, 200) }
-func (b *browser) save(section string, body any) string {
+func (b *desktop) login() { b.t.Helper(); b.call("unlock", object{"password": password}, 200) }
+func (b *desktop) save(section string, body any) string {
 	b.t.Helper()
 	return b.call(section+"/save", body, 200)["id"].(string)
 }
-func (b *browser) host(f *testssh.Fixture) string {
+func (b *desktop) host(f *testssh.Fixture) string {
 	b.t.Helper()
 	target := f.Server
 	target.ID = ""
@@ -86,58 +69,38 @@ func (b *browser) host(f *testssh.Fixture) string {
 	}
 	sid := b.save("servers", target)
 	b.call("servers/check", object{"id": sid}, 200)
+	b.call("workspaces/connect", object{"serverId": sid}, 200)
 	return sid
 }
 
-func TestSecurityAndSessions(t *testing.T) {
-	b := newBrowser(t)
-	for _, headers := range []map[string]string{{"Origin": "http://evil.invalid"}, {"Host": "example.test"}, {"X-Relay": ""}, {"Sec-Fetch-Site": "cross-site"}} {
-		r := httptest.NewRequest("POST", address+"/api/unlock", strings.NewReader(`{"password":"password"}`))
-		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Relay", "1")
-		for k, v := range headers {
-			if k == "Host" {
-				r.Host = v
-			} else {
-				r.Header.Set(k, v)
-			}
-		}
-		w := httptest.NewRecorder()
-		b.handler.ServeHTTP(w, r)
-		if w.Code != 403 {
-			t.Fatal("allowed unsafe request", headers)
-		}
-	}
+func TestDesktopLockAndPayloads(t *testing.T) {
+	b := newDesktop(t)
 	if b.call("state", nil, 200)["initialized"] != false {
 		t.Fatal("unexpected vault")
 	}
 	b.call("servers/probe", object{}, 401)
 	b.call("unlock", object{"password": "short"}, 400)
 	b.login()
-	b.call("unlock", object{"password": "invalid-value"}, 401)
+	b.call("unlock", object{"password": "invalid-value"}, 409)
 	if b.call("state", nil, 200)["unlocked"] != true {
-		t.Fatal("wrong password broke existing session")
+		t.Fatal("unlock lost")
 	}
-	other := *b
-	other.session = ""
-	if other.call("state", nil, 200)["unlocked"] != false {
-		t.Fatal("cookie without session accepted")
+	for _, raw := range []string{"", "null", "[]", `{"id":"a","id":"b"}`} {
+		if b.svc.Call(t.Context(), "state", raw).Status != 422 {
+			t.Fatal("invalid IPC accepted")
+		}
 	}
-	other.login()
-	if other.session == b.session || other.cookie.Value != b.cookie.Value {
-		t.Fatal("tab isolation")
-	}
-	other.call("lock", object{}, 200)
+	b.call("lock", object{}, 200)
 	if b.call("state", nil, 200)["unlocked"] != false {
-		t.Fatal("old session survived lock")
+		t.Fatal("lock failed")
 	}
+	b.call("inspect", object{"serverId": b.svc.localID}, 401)
+	b.call("unlock", object{"password": "invalid-value"}, 401)
 	b.login()
-	b.cookie = nil
-	b.call("lock", object{}, 401)
 }
 
 func TestLegacyVault(t *testing.T) {
-	b := newBrowser(t)
+	b := newDesktop(t)
 	enc, err := os.ReadFile("testdata/legacy.b64")
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +128,7 @@ func TestLegacyVault(t *testing.T) {
 }
 
 func TestModelDiscoveryAndRedirectPolicy(t *testing.T) {
-	b := newBrowser(t)
+	b := newDesktop(t)
 	b.login()
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.Header.Get("Cookie") != "" {
@@ -209,7 +172,7 @@ func TestModelDiscoveryAndRedirectPolicy(t *testing.T) {
 
 func TestDirectGatewaySwitchAndUndo(t *testing.T) {
 	f := testssh.New(t)
-	b := newBrowser(t)
+	b := newDesktop(t)
 	b.login()
 	sid := b.host(f)
 	pid := b.save("providers", object{"name": "Example", "protocol": "openai", "baseUrl": "https://example.org", "apiKey": "fixture-secret"})
@@ -223,8 +186,8 @@ func TestDirectGatewaySwitchAndUndo(t *testing.T) {
 			t.Fatal("unmasked preview")
 		}
 		payload := object{"previewId": plan["previewId"]}
-		b.call("deploy", payload, 200)
-		b.call("deploy", payload, 409)
+		b.call("switch", payload, 200)
+		b.call("switch", payload, 409)
 		return b.svc.data.History[0].ID
 	}
 	original := deploy(a)
@@ -254,6 +217,8 @@ func TestDirectGatewaySwitchAndUndo(t *testing.T) {
 	edited.TunnelPort = f.Server.TunnelPort
 	edited.Name = "renamed-host"
 	b.save("servers", edited)
+	b.call("rollback", object{"id": second}, 409)
+	b.call("workspaces/connect", object{"serverId": sid}, 200)
 	b.call("rollback", object{"id": original}, 409)
 	b.call("rollback", object{"id": second}, 200)
 	if b.svc.data.History[0].ServerName != "renamed-host" {
@@ -267,6 +232,7 @@ func TestDirectGatewaySwitchAndUndo(t *testing.T) {
 		t.Fatal("still active")
 	}
 	b.login()
+	b.call("workspaces/connect", object{"serverId": sid}, 200)
 	b.call("rollback", object{"id": original}, 200)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("did not restore absent state")
@@ -277,7 +243,7 @@ func TestDirectGatewaySwitchAndUndo(t *testing.T) {
 
 func TestCustomConflictAndRecovery(t *testing.T) {
 	f := testssh.New(t)
-	b := newBrowser(t)
+	b := newDesktop(t)
 	b.login()
 	sid := b.host(f)
 	profile := b.save("profiles", object{"name": "custom", "mode": "custom", "agent": "codex", "config": `model = "local"`, "authConfig": `{"OPENAI_API_KEY":"fixture-secret"}`})
@@ -293,13 +259,13 @@ func TestCustomConflictAndRecovery(t *testing.T) {
 		}
 	}
 	write("# externally edited\r\n")
-	b.call("deploy", object{"previewId": plan["previewId"]}, 409)
+	b.call("switch", object{"previewId": plan["previewId"]}, 409)
 	plan = b.call("preview", args, 200)
 	payload := object{"previewId": plan["previewId"]}
-	other := *b
-	other.login()
-	other.call("deploy", payload, 409)
-	e := b.svc.previews[plan["previewId"].(string)].change
+	e := b.svc.previews[plan["previewId"].(string)].changes[0]
+	b.call("workspaces/local", object{}, 200)
+	b.call("switch", payload, 409)
+	b.call("workspaces/connect", object{"serverId": sid}, 200)
 	e.ServerName = "obsolete name"
 	next := b.svc.data.clone()
 	next.Pending = &e
@@ -313,6 +279,7 @@ func TestCustomConflictAndRecovery(t *testing.T) {
 		t.Fatal("lost journal or stale recovery target")
 	}
 	b.call("preview", args, 409)
+	b.call("workspaces/connect", object{"serverId": sid}, 200)
 	write("# third party")
 	b.call("recover", object{}, 409)
 	write(`model = "local"`)
@@ -322,7 +289,7 @@ func TestCustomConflictAndRecovery(t *testing.T) {
 		t.Fatal("recovery did not preserve bytes")
 	}
 	plan = b.call("preview", args, 200)
-	b.call("deploy", object{"previewId": plan["previewId"]}, 200)
+	b.call("switch", object{"previewId": plan["previewId"]}, 200)
 	if strings.Contains(fmt.Sprint(b.call("state", nil, 200)), "fixture-secret") {
 		t.Fatal("secret in state")
 	}

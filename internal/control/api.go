@@ -6,151 +6,152 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
-	"strconv"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/Stephen2974/relay-switch/internal/device"
 	"github.com/Stephen2974/relay-switch/internal/gateway"
 	"github.com/Stephen2974/relay-switch/internal/remote"
 )
 
 type input struct {
-	ID        string
-	Password  string
-	Host      string
-	Port      int
-	Enabled   *bool
-	ServerID  string
-	ProfileID string
-	PreviewID string
-	Discard   bool
-	Label     string
-	RouteID   string
+	RestoreAgent                                                                              string
+	ID, Password, Host, ServerID, ProfileID, PreviewID, PresetID, Label, RouteID, Name, Agent string
+	Port, Keep                                                                                int
+	Enabled                                                                                   *bool
+	Discard, All, IncludeAuth, Remember                                                       bool
+	Quick                                                                                     *choice
 }
 
-func reply(w http.ResponseWriter, data object, err error) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+// Response is returned through the native window's private Wails binding.
+// There is no TCP listener for operations on the vault or agent files.
+type Response struct {
+	Status int            `json:"status"`
+	Data   map[string]any `json:"data"`
+}
+
+func reply(data object, err error) Response {
 	if err != nil {
-		w.WriteHeader(statusOf(err))
-		data = object{"detail": err.Error()}
-	} else if data == nil {
+		return Response{statusOf(err), object{"detail": err.Error()}}
+	}
+	if data == nil {
 		data = object{"ok": true}
 	}
-	_ = json.NewEncoder(w).Encode(data)
+	return Response{200, data}
 }
 
-// Handler serves just the loopback control plane. The inference server never
-// mounts this handler or forwards its cookies.
-func (s *Service) Handler(port int, assets fs.FS) http.Handler {
-	address := "127.0.0.1:" + strconv.Itoa(port)
-	cookieName := "relay-browser-" + strconv.Itoa(port)
-	var static http.Handler
-	if assets != nil {
-		static = http.FileServerFS(assets)
+func (s *Service) Call(ctx context.Context, path, raw string) Response {
+	if len(raw) > 4<<20 {
+		return reply(nil, problem{413, "请求超过 4 MiB。"})
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Cache-Control", "no-store")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'")
-		origin := r.Header.Get("Origin")
-		if r.Host != address || (origin != "" && origin != "http://"+address) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-			reply(w, nil, problem{403, "仅允许本机同源访问。"})
-			return
+	body := []byte(raw)
+	in := input{Port: 22}
+	if !jsontext.Value(body).IsValid() || len(raw) == 0 || raw[0] != '{' || json.Unmarshal(body, &in) != nil {
+		return reply(nil, invalid)
+	}
+	if path == "lock" {
+		s.interruptLookup()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return reply(nil, problem{503, "应用正在退出。"})
+	}
+	if err := ctx.Err(); err != nil {
+		return reply(nil, conflict("操作已取消。"))
+	}
+	switch path {
+	case "workspaces/connect", "servers/check", "servers/probe", "providers/models", "inspect", "preview", "profiles/capture":
+		var release func()
+		ctx, release = s.lookupContext(ctx)
+		defer release()
+	}
+	dir := filepath.Dir(s.path)
+	switch path {
+	case "state":
+		out := s.state()
+		out["rememberAvailable"] = device.Supported
+		out["remembered"] = device.Saved(dir)
+		return reply(out, nil)
+	case "unlock":
+		if n := utf8.RuneCountInString(in.Password); n < 8 || n > 1024 {
+			return reply(nil, bad("主密码长度应为 8 到 1024 个字符。"))
 		}
-		path, isAPI := strings.CutPrefix(r.URL.Path, "/api/")
-		if !isAPI {
-			if static == nil || (r.Method != "GET" && r.Method != "HEAD") ||
-				!(r.URL.Path == "/" || r.URL.Path == "/relay.svg" || r.URL.Path == "/index.html" || strings.HasPrefix(r.URL.Path, "/assets/") && !strings.HasSuffix(r.URL.Path, "/")) {
-				http.NotFound(w, r)
-				return
-			}
-			switch {
-			case strings.HasSuffix(r.URL.Path, ".svg"):
-				h.Set("Content-Type", "image/svg+xml")
-			case strings.HasSuffix(r.URL.Path, ".js"):
-				h.Set("Content-Type", "text/javascript; charset=utf-8")
-			case strings.HasSuffix(r.URL.Path, ".css"):
-				h.Set("Content-Type", "text/css; charset=utf-8")
-			}
-			static.ServeHTTP(w, r)
-			return
+		if err := s.unlock(ctx, in.Password); err != nil {
+			return reply(nil, err)
 		}
-		session := r.Header.Get("X-Relay-Session")
-		cookie := ""
-		if c, err := r.Cookie(cookieName); err == nil {
-			cookie = c.Value
-		}
-		if r.Method == "GET" && path == "state" {
-			s.mu.Lock()
-			state := s.state(s.valid(session, cookie))
-			s.mu.Unlock()
-			reply(w, state, nil)
-			return
-		}
-		if r.Method != "POST" {
-			reply(w, nil, missing)
-			return
-		}
-		mime, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
-		if r.Header.Get("X-Relay") != "1" || mime != "application/json" {
-			reply(w, nil, problem{403, "请求来源或格式无效。"})
-			return
-		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
-		if err != nil {
-			reply(w, nil, problem{413, "请求超过 4 MiB 或读取失败。"})
-			return
-		}
-		in := input{Port: 22}
-		if !jsontext.Value(body).IsValid() || json.Unmarshal(body, &in) != nil {
-			reply(w, nil, invalid)
-			return
-		}
-		data, err := func() (object, error) {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if r.Context().Err() != nil {
-				return nil, conflict("请求已取消。")
+		if in.Remember && device.Supported {
+			if err := device.Remember(dir, in.Password); err != nil {
+				return reply(object{"warning": "已解锁，但无法将密码保存到此设备。"}, nil)
 			}
-			setCookie := func(value string, age int) {
-				http.SetCookie(w, &http.Cookie{Name: cookieName, Value: value, Path: "/api", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: age})
+		} else if device.Supported {
+			if err := device.Forget(dir); err != nil {
+				return reply(object{"warning": "已解锁，但未能删除设备上保存的凭据。"}, nil)
 			}
-			if path == "unlock" {
-				if n := utf8.RuneCountInString(in.Password); n < 8 || n > 1024 {
-					return nil, bad("主密码长度应为 8 到 1024 个字符。")
-				}
-				token, browser, err := s.unlock(in.Password, cookie)
-				if err != nil {
-					return nil, err
-				}
-				setCookie(browser, 0)
-				return object{"ok": true, "session": token}, nil
+		}
+		return reply(nil, nil)
+	case "inspect":
+		if s.data == nil {
+			// Discovery before the first setup exposes no vault contents. Once a
+			// vault exists, locking it must also hide live configuration metadata.
+			if _, err := os.Lstat(s.path); !os.IsNotExist(err) {
+				return reply(nil, problem{401, "请先解锁保险库。"})
 			}
-			if !s.valid(session, cookie) {
-				return nil, problem{401, "请先解锁保险库。"}
-			}
-			if path == "lock" {
-				s.lock()
-				setCookie("", -1)
-				return nil, nil
-			}
-			if s.data.Pending != nil && path != "recover" && path != "servers/save" && path != "servers/check" {
-				return nil, pendingIssue
-			}
-			return s.action(r.Context(), path, session, in, body)
-		}()
-		reply(w, data, err)
-	})
+		}
+		if in.ServerID != s.activeID {
+			return reply(nil, wrongPlace)
+		}
+		s.scan(ctx)
+		return reply(s.workspace(), nil)
+	}
+	if s.data == nil {
+		return reply(nil, problem{401, "请先解锁保险库。"})
+	}
+	if path == "lock" {
+		err := device.Forget(dir)
+		s.lock()
+		if err != nil && device.Supported {
+			return reply(nil, bad("已锁定，但未能移除本机自动解锁凭据。"))
+		}
+		return reply(nil, nil)
+	}
+	if path == "device/forget" {
+		return reply(nil, device.Forget(dir))
+	}
+	if s.data.Pending != nil && path != "recover" && path != "servers/save" && path != "servers/check" && path != "workspaces/connect" && path != "workspaces/local" {
+		return reply(nil, pendingIssue)
+	}
+	return reply(s.action(ctx, path, in, body))
 }
 
-func (s *Service) action(ctx context.Context, path, session string, in input, body []byte) (object, error) {
+// AutoUnlock runs only once before the application opens its window. A stale
+// device key must never cause silent creation of a replacement vault.
+func (s *Service) AutoUnlock(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Lstat(s.path); err != nil || !device.Supported || s.closed {
+		return
+	}
+	password, err := device.Load(filepath.Dir(s.path))
+	if err == nil && password != "" {
+		_ = s.unlock(ctx, password)
+	}
+}
+
+func (s *Service) action(ctx context.Context, path string, in input, body []byte) (object, error) {
 	switch path {
+	case "workspaces/connect":
+		return nil, s.connect(ctx, in.ServerID)
+	case "workspaces/local":
+		s.disconnect()
+		s.scan(ctx)
+		return nil, nil
+	case "profiles/capture":
+		return s.capture(ctx, in)
 	case "servers/probe":
 		if !validHost(in.Host, in.Port) {
 			return nil, invalid
@@ -162,7 +163,7 @@ func (s *Service) action(ctx context.Context, path, session string, in input, bo
 		return object{"fingerprint": fingerprint}, nil
 	case "servers/check":
 		srv := s.data.server(in.ID)
-		if srv == nil {
+		if srv == nil || srv.Local {
 			return nil, missing
 		}
 		delete(s.checked, srv.ID)
@@ -204,11 +205,13 @@ func (s *Service) action(ctx context.Context, path, session string, in input, bo
 		}
 		return object{"token": k.Token}, nil
 	case "preview":
-		return s.preview(ctx, session, in.ServerID, in.ProfileID)
-	case "deploy":
-		return nil, s.deploy(ctx, session, in.PreviewID)
+		return s.preview(ctx, in)
+	case "switch":
+		return nil, s.deploy(ctx, in.PreviewID)
 	case "rollback":
-		return nil, s.rollback(ctx, in.ID)
+		return nil, s.rollback(ctx, in.ID, in.All)
+	case "history/trim":
+		return s.trimHistory(in.ServerID, in.Keep)
 	case "recover":
 		return nil, s.recover(ctx, in.Discard)
 	}

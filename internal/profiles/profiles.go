@@ -1,9 +1,10 @@
 // Package profiles validates, merges and redacts user-owned coding agent files.
-// It has no filesystem access. Paths are relative to the authenticated SSH home.
+// It has no filesystem access. Paths are relative to a local or remote home.
 package profiles
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
@@ -24,6 +25,10 @@ type Profile struct {
 	Mode       string `json:"mode"`
 	ProviderID string `json:"providerId"`
 	Model      string `json:"model"`
+	Effort     string `json:"effort,omitempty"`
+	Haiku      string `json:"haiku,omitempty"`
+	Sonnet     string `json:"sonnet,omitempty"`
+	Opus       string `json:"opus,omitempty"`
 	RouteID    string `json:"routeId"`
 	Config     string `json:"config"`
 	AuthConfig string `json:"authConfig"`
@@ -42,6 +47,9 @@ var Protocols = map[string]string{
 
 func PathsFor(p Profile) []string {
 	paths := Paths[p.Agent]
+	if p.Agent == "gemini" && p.Mode == "custom" && p.Config == "" && p.AuthConfig != "" {
+		return []string{paths[1]}
+	}
 	if len(paths) > 1 && p.AuthConfig == "" && !(p.Agent == "gemini" && p.Mode != "custom") {
 		paths = paths[:1]
 	}
@@ -55,7 +63,7 @@ func Validate(p Profile) error {
 	}
 	switch p.Mode {
 	case "custom":
-		if strings.TrimSpace(p.Config) == "" {
+		if strings.TrimSpace(p.Config) == "" && !(p.Agent == "gemini" && p.Config == "" && p.AuthConfig != "") {
 			return errors.New("请导入或输入配置文件。")
 		}
 	case "direct", "gateway":
@@ -67,6 +75,20 @@ func Validate(p Profile) error {
 	}
 	if p.AuthConfig != "" && len(paths) == 1 {
 		return errors.New("该 Agent 不使用第二个配置文件。")
+	}
+	if p.Effort != "" && (p.Agent != "codex" || p.Mode == "custom" || !knownEffort(p.Effort)) {
+		return errors.New("仅 Codex 直连或网关配置可指定推理强度，请选择支持的档位。")
+	}
+	for _, tier := range []string{p.Haiku, p.Sonnet, p.Opus} {
+		if tier == "" {
+			continue
+		}
+		if p.Agent != "claude" || p.Mode != "direct" {
+			return errors.New("仅 Claude Code 直连配置可分别指定 Haiku、Sonnet 和 Opus 模型。")
+		}
+		if !modelIdentifier(tier) {
+			return errors.New("请检查 Claude Code 各档位的模型标识。")
+		}
 	}
 	for i, raw := range []string{p.Config, p.AuthConfig} {
 		if raw != "" {
@@ -202,25 +224,35 @@ func apiBase(base string) string {
 	return base
 }
 
-func configureClaude(doc object, mode, base, model, token string) error {
+func configureClaude(doc object, p Profile, base, model, token string) error {
 	env, err := table(doc, "env")
 	if err != nil {
 		return err
 	}
-	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
-		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"} {
-		delete(env, k)
+	// On Windows, a lowercase base URL can supersede its replacement and
+	// send the new credential to the previous provider.
+	for k := range env {
+		switch strings.ToUpper(k) {
+		case "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+			"ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+			"ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY":
+			delete(env, k)
+		}
 	}
-	key := "ANTHROPIC_API_KEY"
-	if mode == "gateway" {
-		key = "ANTHROPIC_AUTH_TOKEN"
+	// Claude Code would inherit omitted values from the launching shell.
+	// Empty settings suppress stale custom headers and the other auth method.
+	env["ANTHROPIC_CUSTOM_HEADERS"] = ""
+	if p.Mode == "gateway" {
+		env["ANTHROPIC_API_KEY"], env["ANTHROPIC_AUTH_TOKEN"] = "", token
+	} else {
+		env["ANTHROPIC_API_KEY"], env["ANTHROPIC_AUTH_TOKEN"] = token, ""
 	}
-	env[key] = token
 	env["ANTHROPIC_BASE_URL"] = strings.TrimSuffix(base, "/v1")
 	env["ANTHROPIC_MODEL"] = model
-	for _, tier := range []string{"HAIKU", "SONNET", "OPUS"} {
-		env["ANTHROPIC_DEFAULT_"+tier+"_MODEL"] = model
-	}
+	env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = cmp.Or(p.Haiku, model)
+	env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = cmp.Or(p.Sonnet, model)
+	env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = cmp.Or(p.Opus, model)
 	delete(doc, "apiKeyHelper")
 	doc["model"] = model
 	return nil
@@ -228,9 +260,13 @@ func configureClaude(doc object, mode, base, model, token string) error {
 
 func configureOpenCode(doc object, base, model, token string) error {
 	key, pkg, options, adapter := "providers", "package", "settings", "@opencode/ai/providers/openai-compatible"
-	_, old := doc["provider"]
 	_, current := doc["providers"]
-	if old && !current {
+	if _, old := doc["provider"]; old && current {
+		return errors.New("OpenCode 配置混用了 provider 和 providers，请核对原文和额外配置后再切换。")
+	}
+	// Both tested client generations read the singular provider form.
+	// Preserve the native plural form when an existing file already uses it.
+	if !current {
 		key, pkg, options, adapter = "provider", "npm", "options", "@ai-sdk/openai-compatible"
 	}
 	providers, err := table(doc, key)
@@ -245,6 +281,25 @@ func configureOpenCode(doc object, base, model, token string) error {
 	return nil
 }
 
+// Never replace a malformed security/auth section with an empty object.
+// There may be other login or policy settings in the same subtree.
+func configureGemini(doc object, model string) error {
+	security, err := table(doc, "security")
+	if err != nil {
+		return err
+	}
+	auth, err := table(security, "auth")
+	if err != nil {
+		return err
+	}
+	settings, err := table(doc, "model")
+	if err != nil {
+		return err
+	}
+	auth["selectedType"], settings["name"] = "gemini-api-key", model
+	return nil
+}
+
 // Render returns precisely the set of files to deploy. Only custom mode can
 // replace a malformed existing document. No incoming file or pointer is mutated.
 func Render(p Profile, before map[string]*string, base, model, token string) (map[string]*string, error) {
@@ -254,9 +309,11 @@ func Render(p Profile, before map[string]*string, base, model, token string) (ma
 	paths := PathsFor(p)
 	result := map[string]*string{}
 	if p.Mode == "custom" {
-		result[paths[0]] = &p.Config
-		if len(paths) == 2 {
-			result[paths[1]] = &p.AuthConfig
+		if p.Config != "" {
+			result[Paths[p.Agent][0]] = &p.Config
+		}
+		if p.AuthConfig != "" {
+			result[Paths[p.Agent][1]] = &p.AuthConfig
 		}
 		return result, nil
 	}
@@ -270,13 +327,12 @@ func Render(p Profile, before map[string]*string, base, model, token string) (ma
 	}
 	switch p.Agent {
 	case "gemini":
-		merge(doc, object{
-			"security": object{"auth": object{"selectedType": "gemini-api-key"}},
-			"model":    object{"name": model},
-		})
+		if err := configureGemini(doc, model); err != nil {
+			return nil, err
+		}
 		result[paths[0]], err = renderEnv(before[paths[0]], p.Config, base, model, token)
 	case "claude":
-		err = configureClaude(doc, p.Mode, base, model, token)
+		err = configureClaude(doc, p, base, model, token)
 	case "opencode":
 		err = configureOpenCode(doc, base, model, token)
 	case "codex":
@@ -285,6 +341,9 @@ func Render(p Profile, before map[string]*string, base, model, token string) (ma
 			return nil, e
 		}
 		doc["model"], doc["model_provider"] = model, "relay"
+		if p.Effort != "" {
+			doc["model_reasoning_effort"] = p.Effort
+		}
 		providers["relay"] = object{
 			"name": "Relay", "base_url": apiBase(base), "wire_api": "responses",
 			"experimental_bearer_token": token,
