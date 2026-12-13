@@ -6,7 +6,7 @@ import {
 import { ApiError, request, type State } from './api'
 import { SessionContext, useSession, type DialogSpec, type Page, type Session } from './context'
 import { Alert, Brand, Button, Dialog, FormButtons, IconButton, PageTitle } from './ui'
-import { Deployment, HistoryPanel, PreviewDialog, SelectDialog } from './Deploy'
+import { checkEndpoint, Deployment, HistoryPanel, PreviewDialog, SelectDialog } from './Deploy'
 import { Gateway, KeyDialog, TokenDialog } from './Gateway'
 import { Profiles, Providers, Routes, Servers } from './Library'
 import { ProfileEditor } from './ProfileEditor'
@@ -33,7 +33,7 @@ const progress: Record<string, string> = {
 }
 
 function Modal({ spec }: { spec: DialogSpec }) {
-  const { mutate } = useSession()
+  const { state, mutate } = useSession()
   switch (spec.kind) {
     case 'server': return <ServerEditor {...spec} />
     case 'profile': return <ProfileEditor {...spec} />
@@ -43,13 +43,20 @@ function Modal({ spec }: { spec: DialogSpec }) {
     case 'preview': return <PreviewDialog {...spec} />
     case 'key': return <KeyDialog />
     case 'token': return <TokenDialog {...spec} />
-    case 'rollback':
-      return <Dialog title="回滚部署" actions={<FormButtons danger label="确认回滚" />}
-        onSubmit={() => mutate('rollback', {id: spec.item.id}, '已恢复部署前的配置，请重新启动 Agent')}>
-        <p>将 <strong>{spec.item.serverName}</strong> 恢复到部署「{spec.item.profileName}」之前的状态。</p>
+    case 'rollback': {
+      const server = state.servers.find(s => s.id === spec.item.serverId)
+      const available = server && state.history.some(h => h.id === spec.item.id && h.canRollback)
+      return <Dialog title="回滚部署" actions={<FormButtons danger label="确认回滚" disabled={!available} />}
+        onSubmit={() => { if (available) mutate('rollback', {id: spec.item.id}, '已恢复部署前的配置，请重新启动 Agent') }}>
+        {available ? <>
+          <p>将 <strong>{server.name}</strong> 恢复到部署「{spec.item.profileName}」之前的状态。</p>
+          <code>{checkEndpoint(server)}</code>
+          {server.name !== spec.item.serverName && <small>部署时此服务器名为「{spec.item.serverName}」。</small>}
+        </> : <Alert tone="error">此记录已无法回滚，请刷新部署历史。</Alert>}
         <Alert tone="warning">回滚会还原原有文件并移除此部署新建的文件。若检测到远端内容已变化，操作将中止。</Alert>
         {spec.item.paths.map(path => <code key={path}>{path}</code>)}
       </Dialog>
+    }
     case 'delete': {
       const revoke = spec.collection === 'keys'
       return <Dialog title={revoke ? '撤销网关密钥' : '删除记录'} actions={<FormButtons danger label={revoke ? '确认撤销' : '确认删除'} />}
@@ -80,13 +87,14 @@ function Modal({ spec }: { spec: DialogSpec }) {
 function Recovery() {
   const { state: {pending, servers}, busy, open, mutate } = useSession()
   if (!pending) return null
-  const server = servers.find(item => item.name === pending.serverName)
+  const server = servers.find(item => item.id === pending.serverId)
   return <Alert tone="warning">
-    <strong>检测到中断的部署 · {pending.serverName} / {pending.profileName}</strong>
+    <strong>检测到中断的部署 · {server?.name ?? '无法定位服务器'} / {pending.profileName}</strong>
+    {server && <p><code>{checkEndpoint(server)}</code></p>}
     <p>其他变更已暂停。Relay 会核对远端内容，匹配后恢复备份。若文件已被另行修改，请先在服务器上手动处理。</p>
     <p>{pending.paths.join(' · ')}</p>
     <div className="actions">
-      <Button disabled={!!busy} onClick={() => mutate('recover', {}, '中断的部署已恢复')}>检查并恢复</Button>
+      <Button disabled={!!busy || !server} onClick={() => mutate('recover', {}, '中断的部署已恢复')}>检查并恢复</Button>
       {server && <>
         <Button disabled={!!busy} onClick={() => open({ kind: 'server', item: server })}>更新 SSH 凭据</Button>
         <Button disabled={!!busy} onClick={() => mutate('servers/check', { id: server.id }, 'SSH 与 SFTP 连接正常')}>测试连接</Button>
@@ -200,7 +208,7 @@ export function App() {
         selectProfile(id => next.profiles.some(p => p.id === id) ? id : next.profiles[0]?.id ?? '')
       }
       if (next.pending) setDialogs(current => current.filter(d => d.kind === 'discard' || d.kind === 'lock' ||
-        (d.kind === 'server' && d.item?.name === next.pending?.serverName)))
+        (d.kind === 'server' && !!d.item && d.item.id === next.pending?.serverId)))
       return next
     } catch (reason) {
       if (sequence.current === index) setOffline(true)
@@ -256,9 +264,9 @@ export function App() {
     },
     mutate: (path, body, success, done) => {
       void run(progress[path] || (path.endsWith('/delete') ? '正在删除' : '正在保存'), async () => {
-        await request(path, body)
-        const next = await reload()
-        if (done) done(next)
+        const saved = await request<{id?: string}>(path, body)
+        await reload()
+        if (done) done(saved.id)
         else close()
         setMessage(success)
       })

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { protocols, type Protocol, type Provider, type Route } from './api'
 import { useSession } from './context'
 import { Alert, Button, Dialog, Field, FormButtons, IconButton, SecretInput } from './ui'
+import { ModelField } from './ModelField'
 
 const examples: Record<Protocol, string> = {
   openai: 'https://api.openai.com/v1',
@@ -11,26 +12,49 @@ const examples: Record<Protocol, string> = {
   gemini: 'https://generativelanguage.googleapis.com',
 }
 
+const presets: Record<string, { protocol: Protocol, endpoint: string }> = {
+  OpenAI: { protocol: 'openai', endpoint: examples.openai },
+  Anthropic: { protocol: 'anthropic', endpoint: examples.anthropic },
+  Gemini: { protocol: 'gemini', endpoint: examples.gemini },
+  DeepSeek: { protocol: 'chat', endpoint: 'https://api.deepseek.com/v1' },
+  Ollama: { protocol: 'chat', endpoint: 'http://127.0.0.1:11434/v1' },
+}
+
 export function ProviderEditor({ item, protocol: suggested }: { item?: Provider, protocol?: Protocol }) {
   const { mutate } = useSession()
   const [name, setName] = useState(item?.name || '')
   const [protocol, setProtocol] = useState<Protocol>(item?.protocol ?? suggested ?? 'openai')
   const [baseUrl, setBaseUrl] = useState(item?.baseUrl ?? '')
   const [apiKey, setApiKey] = useState('')
+  const [preset, setPreset] = useState('')
+  const choosePreset = (next: string) => {
+    const defaults = presets[next]
+    if (!name.trim() || name === preset) setName(next)
+    setProtocol(next === 'OpenAI' && suggested === 'chat' ? 'chat' : defaults?.protocol ?? suggested ?? 'openai')
+    setBaseUrl(defaults?.endpoint ?? '')
+    setApiKey(next === 'Ollama' ? 'ollama' : '')
+    setPreset(next)
+  }
   const changed = item && baseUrl.trim() !== item.baseUrl
   const keep = item?.hasKey && !changed
   const save = () => mutate('providers/save', {
     id: item?.id, name: name.trim(), protocol, baseUrl: baseUrl.trim(), apiKey: apiKey.trim(),
   }, '供应商已保存')
   return <Dialog title={item ? '编辑供应商' : '添加供应商'} onSubmit={save} actions={<FormButtons label="保存供应商" />}>
+    {!item && <Field label="供应商预设"><select value={preset} onChange={e => choosePreset(e.target.value)}>
+      <option value="">自定义</option>
+      {Object.keys(presets).map(key => <option key={key} value={key}>{key}</option>)}
+    </select></Field>}
     <Field label="供应商名称"><input required value={name} placeholder="例如，团队 API" onChange={e => setName(e.target.value)} /></Field>
     <Field label="API 协议"><select value={protocol} onChange={e => setProtocol(e.target.value as Protocol)}>
       {(Object.keys(protocols) as Protocol[]).map(p => <option key={p} value={p}>{protocols[p]}</option>)}
     </select></Field>
+    {suggested && protocol !== suggested && <Alert tone="warning">当前 Agent 直连需要 {protocols[suggested]}。其他协议可通过兼容的网关路由接入。</Alert>}
     <Field label="API 基础地址" hint="请填写 API 根路径，不包含具体的请求端点。">
       <input required value={baseUrl} type="url" spellCheck={false} placeholder={examples[protocol]} onChange={e => setBaseUrl(e.target.value)} />
     </Field>
     {changed && <Alert tone="warning">地址已修改，请核对目标服务并重新填写密钥。</Alert>}
+    {preset === 'Ollama' && <small>已填入占位密钥 ollama。直连时 127.0.0.1 指向远端主机。使用本机 Ollama 请配置网关路由。</small>}
     <Field label="API 密钥" hint="直连部署会写入远端配置。使用网关可让上游密钥留在本机。">
       <SecretInput required={!keep} value={apiKey} placeholder={keep ? '留空保留原密钥' : '输入 API 密钥'}
         onChange={e => setApiKey(e.target.value)} />
@@ -85,13 +109,13 @@ export function RouteEditor({ item }: { item?: Route }) {
               onClick={() => setTargets(targets.filter((_, i) => i !== index))} />
           </div>
         </div>
-        <div className="grid-two">
+        <div className="target-inputs">
           <select required aria-label={'供应商 ' + (index + 1)} value={target.providerId} onChange={e => change(index, { providerId: e.target.value })}>
             <option value="">选择供应商</option>{state.providers.map(p =>
               <option value={p.id} key={p.id}>{p.name} · {protocols[p.protocol]}</option>)}
           </select>
-          <input required aria-label={'模型 ' + (index + 1)} value={target.model} placeholder="上游模型 ID" spellCheck={false}
-            onChange={e => change(index, { model: e.target.value })} />
+          <ModelField key={target.providerId} label={'模型 ' + (index + 1)} providerId={target.providerId}
+            value={target.model} onChange={model => change(index, { model })} />
         </div>
       </div>)}
     {mixed && <Alert tone="warning">Gemini 协议暂时需要单独的路由组。</Alert>}

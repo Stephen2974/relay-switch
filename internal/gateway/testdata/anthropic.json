@@ -1,0 +1,145 @@
+{
+  "path": "/v1/messages",
+  "request": {
+    "model": "primary",
+    "system": [
+      {
+        "type": "text",
+        "text": "instructions"
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "example"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "tool_use",
+            "id": "call_0",
+            "name": "test",
+            "input": {}
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "tool_result",
+            "tool_use_id": "call_0",
+            "content": "result"
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "name": "test",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": {
+      "type": "auto",
+      "disable_parallel_tool_use": true
+    },
+    "max_tokens": 10
+  },
+  "reply": {
+    "id": "msg_123",
+    "type": "message",
+    "model": "actual-0",
+    "stop_reason": "tool_use",
+    "content": [
+      {
+        "type": "text",
+        "text": "\u56de\u58f0\u2028\u6362\u884c"
+      },
+      {
+        "type": "tool_use",
+        "name": "test",
+        "id": "call_1",
+        "input": {
+          "n": 7
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 3
+    }
+  },
+  "events": [
+    {
+      "type": "message_start",
+      "message": {
+        "usage": {
+          "input_tokens": 12
+        }
+      }
+    },
+    {
+      "type": "content_block_start",
+      "index": 0,
+      "content_block": {
+        "type": "text",
+        "text": ""
+      }
+    },
+    {
+      "type": "content_block_delta",
+      "index": 0,
+      "delta": {
+        "type": "text_delta",
+        "text": "\u56de\u58f0\u2028\u6362\u884c"
+      }
+    },
+    {
+      "type": "content_block_stop",
+      "index": 0
+    },
+    {
+      "type": "content_block_start",
+      "index": 1,
+      "content_block": {
+        "type": "tool_use",
+        "name": "test",
+        "id": "call_1",
+        "input": {}
+      }
+    },
+    {
+      "type": "content_block_delta",
+      "index": 1,
+      "delta": {
+        "type": "input_json_delta",
+        "partial_json": "{\"n\":7}"
+      }
+    },
+    {
+      "type": "content_block_stop",
+      "index": 1
+    },
+    {
+      "type": "message_delta",
+      "delta": {
+        "stop_reason": "tool_use"
+      },
+      "usage": {
+        "output_tokens": 3
+      }
+    },
+    {
+      "type": "message_stop"
+    }
+  ]
+}

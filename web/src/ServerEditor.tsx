@@ -38,11 +38,8 @@ export function ServerEditor({ item, select }: { item?: Server, select?: boolean
       id: item?.id, name: name.trim(), host: host.trim(), port: Number(port), username: username.trim(), auth,
       keyPath: auth === 'key' ? keyPath.trim() : '', password: auth === 'password' ? password : '',
       passphrase: auth === 'key' ? passphrase : '', fingerprint, tunnelPort: Number(tunnelPort),
-    }, item ? '已保存服务器' : '服务器已添加，可以测试连接了', next => {
-      if (select) {
-        const added = next.servers.find(s => !state.servers.some(old => old.id === s.id))
-        if (added) selectServer(added.id)
-      }
+    }, item ? '已保存服务器' : '服务器已添加，可以测试连接了', savedId => {
+      if (select && savedId) selectServer(savedId)
       close()
     })
   }
@@ -83,7 +80,7 @@ export function ServerEditor({ item, select }: { item?: Server, select?: boolean
     {auth === 'key' && <>
       <Field label="私钥路径"><input required value={keyPath} placeholder="~/.ssh/id_ed25519" spellCheck={false}
         onChange={e => setKeyPath(e.target.value)} /></Field>
-      <Field label="私钥口令（选填）"><SecretInput value={passphrase} placeholder={item?.hasPassphrase ? '留空保留原口令' : '私钥未加密时可留空'}
+      <Field label="私钥口令（选填）"><SecretInput value={passphrase} placeholder={item?.hasPassphrase && !changed && !usernameChanged && keyPath.trim() === item.keyPath ? '留空保留原口令' : '私钥未加密时可留空'}
         onChange={e => setPassphrase(e.target.value)} /></Field>
     </>}
     {auth === 'password' && <Field label="SSH 密码" hint={usernameChanged ? '用户名已修改，请重新输入 SSH 密码。' : undefined}>

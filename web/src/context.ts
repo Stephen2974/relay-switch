@@ -27,7 +27,7 @@ export type Session = Actions & {
   replace: (dialog: DialogSpec) => void
   notice: (text: string) => void
   navigate: (page: Page) => void
-  mutate: (path: string, body: object, success: string, done?: (next: State) => void) => void
+  mutate: (path: string, body: object, success: string, done?: (savedId?: string) => void) => void
   selectServer: (id: string) => void
   selectProfile: (id: string) => void
   selectedServer?: Server

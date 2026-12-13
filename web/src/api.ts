@@ -68,7 +68,7 @@ export type State = {
   routes: Route[]
   profiles: Profile[]
   keys: { id: string, label: string, routeId: string, created: string }[]
-  pending?: null | { serverName: string, profileName: string, agent: string, paths: string[] }
+  pending?: null | { serverId: string, serverName: string, profileName: string, agent: string, paths: string[] }
   history: History[]
   stats: Stats
 }

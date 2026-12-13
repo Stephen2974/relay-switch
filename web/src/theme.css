@@ -173,7 +173,8 @@ fieldset { min-width: 0; padding: 0; border: 0; display: grid; grid-template-col
 .token code { font-size: 14px; }
 .route-target { gap: 7px; }
 .route-target .spread { margin-top: -5px; }
-.route-target .grid-two { gap: 8px; }
+.target-inputs, .model-field { display: grid; grid-template-columns: minmax(0,1fr); gap: 9px; }
+.model-field .button { min-height: 41px; padding-inline: 11px; }
 .route-target .actions { gap: 0; }
 .route-target strong { color: var(--muted); font-size: 12px; }
 .segmented { display: flex; padding: 4px; border: 1px solid var(--line); background: #f1f3f8; border-radius: 10px; }

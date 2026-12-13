@@ -75,6 +75,7 @@ export function PreviewDialog({ server, profile, preview }: { server: Server, pr
 export function HistoryPanel({ full = false }: { full?: boolean }) {
   const { state, open, navigate } = useSession()
   const [filter, setFilter] = useState('')
+  const serverNames = new Map(state.servers.map(s => [s.id, s.name]))
   const list = full ? state.history.filter(h => !filter || h.serverId === filter) : state.history.slice(0, 5)
   return <section className="panel history">
     <div className="panel-head">
@@ -89,7 +90,9 @@ export function HistoryPanel({ full = false }: { full?: boolean }) {
       <tbody>{list.map(h => <tr key={h.id}>
         <td><div className="row-title" title={h.paths.join(' · ')}><AgentMark agent={h.agent} />
           <div><strong>{h.profileName}</strong><small>{agentInfo[h.agent].name}</small></div></div></td>
-        <td>{h.serverName}</td>
+        <td>{serverNames.get(h.serverId) ?? h.serverName}
+          {serverNames.has(h.serverId) && serverNames.get(h.serverId) !== h.serverName && <small>原名 {h.serverName}</small>}
+        </td>
         <td>{h.action === 'deploy' ? <Badge tone="good">部署</Badge> : <Badge>回滚</Badge>}</td>
         <td className="time">{formatTime(h.time)}</td>
         <td>{h.canRollback ? <Button className="small" icon={RotateCcw} onClick={() => open({ kind: 'rollback', item: h })}>回滚</Button> : '—'}</td>

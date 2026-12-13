@@ -1,0 +1,19 @@
+{
+  "name": "relay-gateway-sdk-check",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "go test -tags=sdk -count=1 -timeout=75s -v ."
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
+    "@types/node": "24.19.5",
+    "openai": "7.74.0",
+    "typescript": "6.0.3"
+  }
+}

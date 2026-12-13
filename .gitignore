@@ -18,3 +18,7 @@ build/
 *.key
 *.spec
 .DS_Store
+*.syso
+*.test
+/relay-switch
+/relay-switch.exe

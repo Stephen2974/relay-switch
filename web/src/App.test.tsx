@@ -4,6 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { App } from './App'
 import { request, type State, type Server, type Profile } from './api'
 
+// Full-workspace flows exercise multiple nested dialogs in jsdom and may run
+// alongside the Go builds on a resource-constrained runner.
+vi.setConfig({testTimeout: 30000})
+
 const sampleServer: Server = {
   id: 'server-a', name: '研发机', host: 'host.local', port: 22, username: 'dev', auth: 'agent', keyPath: '',
   fingerprint: 'SHA256:' + 'x'.repeat(43), tunnelPort: 17431, tunnel: 'off', hasPassword: false, hasPassphrase: false, connected: true, active: {},
@@ -23,7 +27,8 @@ function change(element: Element, value: string) {
   fireEvent.change(element, { target: {value} })
 }
 function press(label: string) {
-  fireEvent.click(screen.getByRole('button', {name: label}))
+  const textButton = screen.queryByText(label, {selector: 'button'})
+  fireEvent.click(textButton ?? screen.getByRole('button', {name: label}))
 }
 
 beforeEach(() => {
@@ -90,7 +95,11 @@ describe('SSH 与部署', () => {
   it('probes only the host and port, invalidates confirmation on host change, then saves a pin', async () => {
     respond = path => {
       if (path === 'servers/probe') return {fingerprint: sampleServer.fingerprint}
-      if (path === 'servers/save') state.servers.push(sampleServer)
+      if (path === 'servers/save') {
+        // A second session saved another host just before this one.
+        state.servers.push({...sampleServer, id: 'other', name: '另一台主机'}, sampleServer)
+        return {ok: true, id: sampleServer.id}
+      }
       return {ok: true}
     }
     render(<App />)
@@ -158,12 +167,17 @@ describe('SSH 与部署', () => {
   })
 
   it('allows updating credentials while preserving recovery identity and requiring discard confirmation', async () => {
-    state.servers = [sampleServer]
-    state.pending = {serverName: sampleServer.name, profileName: sampleProfile.name, paths: ['.codex/config.toml'], agent: 'codex'}
+    state.servers = [{...sampleServer, id: 'other', host: 'other.local'}, {...sampleServer, name: '重命名后的主机'}]
+    state.pending = {serverId: sampleServer.id, serverName: sampleServer.name, profileName: sampleProfile.name, paths: ['.codex/config.toml'], agent: 'codex'}
     render(<App />)
     await screen.findByText('更新 SSH 凭据')
+    expect(screen.getByText(/检测到中断的部署 · 重命名后的主机/)).toBeTruthy()
+    press('测试连接')
+    await screen.findByText('SSH 与 SFTP 连接正常')
+    expect(requests.find(r => r.path === 'servers/check')?.data).toEqual({id: sampleServer.id})
     press('更新 SSH 凭据')
     expect((screen.getByLabelText('主机地址') as HTMLInputElement).readOnly).toBe(true)
+    expect((screen.getByLabelText('主机地址') as HTMLInputElement).value).toBe('host.local')
     expect((screen.getByLabelText('SSH 用户名') as HTMLInputElement).readOnly).toBe(true)
     press('取消')
     press('放弃记录')
@@ -171,11 +185,86 @@ describe('SSH 与部署', () => {
     press('确认放弃')
     await waitFor(() => expect(requests.find(r => r.path === 'recover')?.data).toEqual({discard: true}))
   })
+
+  it('resolves rollback by immutable server ID when a historical name has been reused', async () => {
+    state.servers = [{...sampleServer, id: 'other', host: 'other.local'}, {...sampleServer, name: '重命名后的主机'}]
+    state.history = [{
+      id: 'backup-a', profileId: sampleProfile.id, serverId: sampleServer.id, profileName: sampleProfile.name,
+      serverName: sampleServer.name, agent: 'codex', time: new Date().toISOString(), paths: ['.codex/config.toml'], action: 'deploy', canRollback: true,
+    }]
+    render(<App />)
+    await screen.findByText('回滚')
+    press('回滚')
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText('重命名后的主机')).toBeTruthy()
+    expect(dialog.getByText('dev@host.local:22')).toBeTruthy()
+    expect(dialog.queryByText('dev@other.local:22')).toBeNull()
+    expect(dialog.getByText(/部署时此服务器名为/)).toBeTruthy()
+  })
+
+  it('keeps imported bytes and warns about overlay credentials when switching to gateway mode', async () => {
+    render(<App />)
+    await screen.findByText('准备 Agent 配置')
+    press('新建配置文件')
+    change(screen.getByLabelText('配置名称'), '本地导入')
+    const source = '\uFEFF{"env":{"OTHER_TOKEN":"sensitive"}}\r\n'
+    const bytes = new TextEncoder().encode(source)
+    fireEvent.change(screen.getByLabelText('导入 .claude/settings.json'), {
+      target:{files:[{size:bytes.byteLength, arrayBuffer: async () => bytes.buffer}]},
+    })
+    await waitFor(() => expect((screen.getByLabelText('.claude/settings.json') as HTMLTextAreaElement).value).toContain('OTHER_TOKEN'))
+    press('网关路由')
+    expect(screen.getByText(/额外配置也会写入远端/)).toBeTruthy()
+    press('自定义文件')
+    press('保存配置')
+    await waitFor(() => expect(requests.find(r => r.path === 'profiles/save')?.data?.config).toBe(source))
+  })
 })
 
 describe('网关路由', () => {
+  it('switches editable presets without carrying over credentials', async () => {
+    render(<App />)
+    await screen.findByText('准备 Agent 配置')
+    fireEvent.click(screen.getByRole('button', {name:/^供应商\s*0$/}))
+    press('添加供应商')
+    const presets = screen.getByLabelText('供应商预设')
+    change(presets, 'Ollama')
+    expect((screen.getByLabelText(/API 基础地址/) as HTMLInputElement).value).toBe('http://127.0.0.1:11434/v1')
+    expect((screen.getByPlaceholderText('输入 API 密钥') as HTMLInputElement).value).toBe('ollama')
+    change(presets, 'DeepSeek')
+    expect((screen.getByPlaceholderText('输入 API 密钥') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText(/API 基础地址/) as HTMLInputElement).value).toBe('https://api.deepseek.com/v1')
+    change(screen.getByLabelText('供应商名称'), '我的 API')
+    change(screen.getByPlaceholderText('输入 API 密钥'), 'temporary')
+    press('保存供应商')
+    await waitFor(() => expect(requests.find(r => r.path === 'providers/save')?.data).toMatchObject({
+      name: '我的 API', apiKey: 'temporary', protocol: 'chat', baseUrl: 'https://api.deepseek.com/v1',
+    }))
+  })
+
+  it('discovers models only on demand and allows manual overrides', async () => {
+    state.providers = [{ id: 'p', name: '本机服务', protocol: 'chat', baseUrl: 'http://127.0.0.1:11434/v1', hasKey: true }]
+    respond = path => path === 'providers/models' ? {models: ['small', 'big']} : {ok: true}
+    render(<App />)
+    await screen.findByText('准备 Agent 配置')
+    press('新建配置文件')
+    change(screen.getByLabelText('配置名称'), '本机测试')
+    change(screen.getByLabelText('目标 Agent'), 'opencode')
+    press('直连供应商')
+    expect(screen.getByText(/直连时回环地址指向远端服务器/)).toBeTruthy()
+    expect(requests.find(r => r.path === 'providers/models')).toBeUndefined()
+    press('获取模型')
+    change(await screen.findByLabelText('模型 ID 可用列表'), 'big')
+    expect(requests.find(r => r.path === 'providers/models')?.data).toEqual({id:'p'})
+    expect((screen.getByLabelText('模型 ID') as HTMLInputElement).value).toBe('big')
+    change(screen.getByLabelText('模型 ID'), 'manual')
+    press('保存配置')
+    await waitFor(() => expect(requests.find(r => r.path === 'profiles/save')?.data).toMatchObject({model:'manual'}))
+  })
+
   it('preserves the profile draft through nested route and provider setup', async () => {
     respond = (path, data) => {
+      if (path === 'providers/models') return { models: ['demo'] }
       if (path === 'providers/save') state.providers.push({
         id: 'provider-a', name: '上游服务', baseUrl: 'https://upstream.example', protocol: 'openai', hasKey: true,
       })
@@ -199,7 +288,8 @@ describe('网关路由', () => {
     press('保存供应商')
     await screen.findByLabelText('供应商 1')
     change(screen.getByLabelText('供应商 1'), 'provider-a')
-    change(screen.getByLabelText('模型 1'), 'demo')
+    press('获取模型')
+    change(await screen.findByLabelText('模型 1 可用列表'), 'demo')
     press('保存路由组')
     await waitFor(() => expect(screen.getAllByRole('dialog').length).toBe(1))
     expect((screen.getByLabelText('配置名称') as HTMLInputElement).value).toBe('网关配置')

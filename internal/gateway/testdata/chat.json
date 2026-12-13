@@ -1,0 +1,142 @@
+{
+  "path": "/v1/chat/completions",
+  "request": {
+    "model": "primary",
+    "messages": [
+      {
+        "role": "system",
+        "content": "instructions"
+      },
+      {
+        "role": "user",
+        "content": "example"
+      },
+      {
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "type": "function",
+            "id": "call_0",
+            "function": {
+              "name": "test",
+              "arguments": "{}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_0",
+        "content": "result"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "test",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "n": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": "auto",
+    "parallel_tool_calls": false,
+    "max_tokens": 10
+  },
+  "reply": {
+    "id": "chat_123",
+    "object": "chat.completion",
+    "model": "actual-0",
+    "choices": [
+      {
+        "index": 0,
+        "finish_reason": "tool_calls",
+        "message": {
+          "role": "assistant",
+          "content": "\u56de\u58f0\u2028\u6362\u884c",
+          "tool_calls": [
+            {
+              "id": "call_1",
+              "type": "function",
+              "function": {
+                "name": "test",
+                "arguments": "{\"n\":7}"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 12,
+      "completion_tokens": 3
+    }
+  },
+  "events": [
+    {
+      "choices": [
+        {
+          "delta": {
+            "content": "\u56de\u58f0\u2028\u6362\u884c"
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "id": "call_1",
+                "function": {
+                  "name": "test",
+                  "arguments": "{\"n\":"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {
+            "tool_calls": [
+              {
+                "index": 0,
+                "function": {
+                  "arguments": "7}"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "choices": [
+        {
+          "delta": {},
+          "finish_reason": "tool_calls"
+        }
+      ]
+    },
+    {
+      "choices": [],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 3
+      }
+    }
+  ]
+}

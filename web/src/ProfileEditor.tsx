@@ -3,6 +3,7 @@ import { FileUp, Plus, SquarePen } from 'lucide-react'
 import { agentInfo, agents, compatible, modes, protocols, request, type Agent, type Mode, type Profile } from './api'
 import { useSession } from './context'
 import { Alert, Button, Dialog, Field, FormButtons } from './ui'
+import { ModelField } from './ModelField'
 
 function FileEditor({ path, value, onChange, required }: {
   path: string, value: string, onChange: (text: string) => void, required?: boolean
@@ -13,7 +14,7 @@ function FileEditor({ path, value, onChange, required }: {
     if (!file) return
     if (file.size > 256 * 1024) return setError('文件过大，单个文件最大 256 KiB。')
     try {
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer())
       if (text.includes('\0')) return setError('请导入不含空字符的文本文件。')
       setError('')
       onChange(text)
@@ -56,21 +57,20 @@ export function ProfileEditor({ item, select, mode: initialMode }: { item?: Prof
   const providers = state.providers.filter(p => p.protocol === source.protocol)
   const routes = state.routes.filter(r => compatible(agent, r, state.providers))
   const providerId = providers.some(p => p.id === provider) ? provider : providers.length === 1 ? providers[0].id : ''
+  const endpoint = providers.find(p => p.id === providerId)?.baseUrl ?? ''
   const routeId = routes.some(r => r.id === route) ? route : routes.length === 1 ? routes[0].id : ''
   const authPath = agent === 'codex' && !custom ? '' : source.authPath
   const modeChanged = item && item.mode !== mode && (item.mode === 'custom' || custom)
   const needsRead = !files && modeChanged
+  const extra = !files || !!files.config || (!!authPath && !!files.authConfig)
   const save = () => {
     if (needsRead || (direct && !providerId) || (gateway && !routeId)) return
     mutate('profiles/save', {
       id: item?.id, name: name.trim(), agent, mode,
       providerId: direct ? providerId : '', model: direct ? model.trim() : '', routeId: gateway ? routeId : '',
       config: files?.config, authConfig: authPath ? files?.authConfig : '',
-    }, '配置文件已保存', next => {
-      if (select) {
-        const added = next.profiles.find(p => !state.profiles.some(old => old.id === p.id))
-        if (added) selectProfile(added.id)
-      }
+    }, '配置文件已保存', savedId => {
+      if (select && savedId) selectProfile(savedId)
       close()
     })
   }
@@ -116,11 +116,15 @@ export function ProfileEditor({ item, select, mode: initialMode }: { item?: Prof
         <option value="">{providers.length ? '选择供应商' : '请添加 ' + protocols[source.protocol] + ' 供应商'}</option>
         {providers.map(p => <option key={p.id} value={p.id}>{p.name} · {protocols[p.protocol]}</option>)}
       </select>
-      <Field label="模型 ID"><input required maxLength={200} spellCheck={false} placeholder="输入供应商提供的模型名称"
-        value={model} onChange={e => setModel(e.target.value)} /></Field>
+      {/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:/]|$)/i.test(endpoint) &&
+        <Alert tone="warning">直连时回环地址指向远端服务器。要使用本机服务，请切换到网关路由。</Alert>}
+      <div className="field"><span>模型 ID</span>
+        <ModelField key={providerId} providerId={providerId} value={model} onChange={setModel} />
+      </div>
     </>}
     {gateway && <>
-      <Alert>通过 SSH 反向隧道访问本机网关，只下发此路由的访问密钥。请保持 Relay 运行并解锁。</Alert>
+      <Alert>通过 SSH 反向隧道访问本机网关，使用此路由专属的访问密钥。请保持 Relay 运行并解锁。</Alert>
+      {extra && <Alert tone="warning">额外配置也会写入远端。请检查并移除其中不应下发的密钥和凭据。</Alert>}
       <div className="spread">
         <strong>路由组</strong>
         <Button variant="text" icon={Plus} onClick={() => open({ kind: 'route' })}>创建路由组</Button>
@@ -131,8 +135,8 @@ export function ProfileEditor({ item, select, mode: initialMode }: { item?: Prof
       </select>
       {agent === 'gemini' && <small>Gemini CLI 需要仅包含 Gemini 协议的路由组。</small>}
     </>}
-    {custom || needsRead ? inputs : <details>
-      <summary>额外配置{!files || files.config || files.authConfig ? '（已有内容）' : '（选填）'}</summary>
+    {custom || needsRead ? inputs : <details open={!!modeChanged && extra}>
+      <summary>额外配置{extra ? '（已有内容）' : '（选填）'}</summary>
       <p>与远端设置合并，Relay 管理的模型和认证字段优先。</p>
       {inputs}
     </details>}

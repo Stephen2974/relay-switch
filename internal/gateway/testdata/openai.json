@@ -1,0 +1,136 @@
+{
+  "path": "/v1/responses",
+  "request": {
+    "model": "primary",
+    "instructions": "instructions",
+    "input": [
+      {
+        "role": "user",
+        "content": "example"
+      },
+      {
+        "type": "function_call",
+        "call_id": "call_0",
+        "name": "test",
+        "arguments": "{}"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "call_0",
+        "output": "result"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "test",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    ],
+    "tool_choice": "auto",
+    "parallel_tool_calls": false,
+    "max_output_tokens": 10
+  },
+  "reply": {
+    "id": "resp_123",
+    "object": "response",
+    "status": "completed",
+    "model": "actual-0",
+    "output": [
+      {
+        "type": "message",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "\u56de\u58f0\u2028\u6362\u884c"
+          }
+        ]
+      },
+      {
+        "type": "function_call",
+        "name": "test",
+        "call_id": "call_1",
+        "arguments": "{\"n\":7}"
+      }
+    ],
+    "usage": {
+      "input_tokens": 12,
+      "output_tokens": 3
+    }
+  },
+  "events": [
+    {
+      "type": "response.created",
+      "response": {
+        "status": "in_progress"
+      }
+    },
+    {
+      "type": "response.output_text.delta",
+      "delta": "\u56de\u58f0\u2028\u6362\u884c",
+      "output_index": 0
+    },
+    {
+      "type": "response.output_item.added",
+      "output_index": 1,
+      "item": {
+        "type": "function_call",
+        "name": "test",
+        "call_id": "call_1",
+        "arguments": ""
+      }
+    },
+    {
+      "type": "response.function_call_arguments.delta",
+      "output_index": 1,
+      "delta": "{\"n\":7}"
+    },
+    {
+      "type": "response.output_item.done",
+      "output_index": 1,
+      "item": {
+        "type": "function_call",
+        "name": "test",
+        "call_id": "call_1",
+        "arguments": "{\"n\":7}"
+      }
+    },
+    {
+      "type": "response.completed",
+      "response": {
+        "id": "resp_123",
+        "object": "response",
+        "status": "completed",
+        "model": "actual-0",
+        "output": [
+          {
+            "type": "message",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "\u56de\u58f0\u2028\u6362\u884c"
+              }
+            ]
+          },
+          {
+            "type": "function_call",
+            "name": "test",
+            "call_id": "call_1",
+            "arguments": "{\"n\":7}"
+          }
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 3
+        }
+      }
+    }
+  ]
+}

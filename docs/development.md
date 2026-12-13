@@ -1,66 +1,80 @@
-# 开发、测试和打包
+# 开发、测试与打包
 
-[返回首页](../README.md)
+[返回首页](../README.md) · [设计说明](design.md)
 
-需要 Python 3.11+、uv、Node.js 22.12+ 和 npm。发布构建使用 Windows x64、Python 3.14 和 Node.js 24。锁文件为 `uv.lock` 与 `web/package-lock.json`。
+开发需要 Go 1.27+、Node.js 22.12+ 和 npm。发布构建使用 Windows x64、Go 1.27.5 和 Node.js 24。依赖版本记录在 `go.mod`、`go.sum` 和 `web/package-lock.json` 中。运行发布版无需安装这些工具。
 
-## 源码启动
+## 从源码启动
 
 ```sh
-uv sync --locked
+go mod download
+go mod verify
 npm --prefix web ci
 npm --prefix web run build
-uv run python -m relay
+go run . --data-dir .local/dev
 ```
 
-开发时可以分别运行 `uv run python -m relay --api-only --data-dir .local/dev` 和 `npm --prefix web run dev`。打开 `http://127.0.0.1:5173`。开发代理只为该本地来源转发管理请求，后端默认端口为 17430。开发环境通过 `python -m relay` 启动，安装 wheel 后另有 `relay-switch` 命令。
+`go:embed` 在编译时读取 `web/dist`，因此首次构建、测试或运行根包前必须构建一次前端。修改界面后请重新构建前端和可执行程序。开发时也可运行 `go run . --no-browser --data-dir .local/dev`，另开终端执行 `npm --prefix web run dev`，访问 `http://127.0.0.1:5173`。Vite 只为该本地来源代理管理请求，后端使用默认端口 17430。
 
-| 文件 | 职责 |
+| 目录 | 主要职责 |
 | --- | --- |
-| `relay/cli.py`、`api.py` | 两个独立的回环监听器、启动互斥、会话和浏览器来源验证 |
-| `relay/catalog.py`、`profiles.py` | 数据校验、依赖保护、配置渲染与脱敏 |
-| `relay/service.py`、`vault.py` | 预览、部署、恢复日志、回滚链和加密持久化 |
-| `relay/remote.py` | 指纹固定、SSH 身份认证、SFTP 暂存与反向隧道 |
-| `relay/gateway.py`、`bridge*.py` | 密钥范围、路由、流式事件、工具调用和上游统计 |
-| `web/src` | React 控制台、配置编辑器和交互测试 |
+| `main.go` | 两个独立回环监听器、进程互斥、信号退出、内嵌界面 |
+| `internal/control` | 本机会话、目录校验、模型发现、预览、部署日志和回滚链 |
+| `internal/profiles` | JSON、TOML、环境文件解析，Agent 配置渲染与脱敏 |
+| `internal/vault` | 保险库加密认证、文件替换及外部变更检测 |
+| `internal/remote` | SSH 身份验证、SFTP 暂存与反向隧道 |
+| `internal/gateway` | 密钥范围、路由选择、协议转换、流式事件和用量统计 |
+| `web/src` | TypeScript + React 控制台、编辑器和交互测试 |
 
 ## 自动化验证
 
 ```sh
-uv run python -m pytest -q
-uv run ruff check relay scripts tests launcher.py
-uv run ruff format --check relay scripts tests launcher.py
 npm --prefix web test
-npm --prefix web run build
-uv run tests/gateway_sdk_check.py
+npm --prefix web audit
+go vet ./...
+go test -count=1 ./...
 ```
 
-测试用的 SSH 服务器仅监听本机临时端口，Windows 上通过 SFTP 测试适配器模拟 POSIX 权限位。默认测试不会使用个人配置或真实模型账号。SDK 检查脚本会单独安装测试依赖，以真实 OpenAI 和 Anthropic SDK 解析模拟上游的 JSON 和 SSE。
+测试使用临时目录、回环端口、合成凭据和模拟模型。Windows 上由 SFTP 测试适配器模拟 POSIX 权限位。`internal/control/testdata/legacy.b64` 是用 v0.1.0 和虚构数据制作的加密迁移样本。要在界面手动试用 SSH 和 503 故障转移，另开终端执行 `go run ./cmd/relay-demo`，按[演示指引](../README.md#先用临时环境试跑)操作。
 
-本机安装原生 Codex 或 Claude Code 可执行程序后，可以在隔离的临时主目录中验证实际客户端。两个参数可任选一个。路径需为可执行程序绝对路径。
+已安装 Codex 或 Claude Code 的原生可执行程序时，可以提供一个或两个绝对路径。可选测试在临时主目录里启动真实 CLI，使用回环地址的模拟上游。
 
 ```sh
-uv run python -m tests.gateway_cli_check --codex /absolute/path/to/codex --claude /absolute/path/to/claude
+RELAY_CODEX_BIN=/absolute/path/to/codex RELAY_CLAUDE_BIN=/absolute/path/to/claude \
+  go test -tags=cli ./internal/gateway -run TestNativeAgent -count=1 -v
 ```
 
-## 构建发布产物
+### 使用官方 TypeScript SDK 测试六个协议转换方向
 
-先执行源码启动章节中的依赖安装和前端构建。wheel 中包含 `web/dist`，Windows 单文件程序还内置 Python 运行时。第三方声明生成脚本读取构建环境中的许可证文件和依赖清单，建议使用官方 CPython Windows x64 安装构建 Windows 版本。
+这个可选测试需要 Node.js 24+ 和 Go 1.27+。独立的 `tests/sdk/package-lock.json` 固定 OpenAI、Anthropic SDK 和类型检查依赖。Go 测试启动临时 HTTP 网关与三种模拟上游，SDK 分别读取 JSON 和 SSE，核对文本、函数名与工具参数。测试结束后自动停止临时服务。
 
 ```sh
-uv build --wheel
-uv run python -m scripts.notices
-uv run python -m scripts.build_windows
+npm --prefix tests/sdk ci --ignore-scripts
+npm --prefix tests/sdk run check
+npm --prefix tests/sdk test
 ```
 
-使用独立空目录运行待验收的包，不要指向日常保险库。在另一个终端运行验收脚本。它会初始化一次性保险库，验证静态资源、SSH 指纹、部署、反向隧道、503 切换、流式协议转换、回滚与锁定。每轮请选择新的空目录。
+## 本机构建与验收
+
+完成依赖安装及前端构建后，在 Linux 或 macOS 上运行以下命令。
+
+```sh
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o relay-switch .
+RELAY_TEST_BINARY="$PWD/relay-switch" go test -count=1 -v ./tests
+```
+
+Windows PowerShell 命令如下。`rsrc` 只用于嵌入程序图标，手动编译时可选。
 
 ```powershell
-.\dist\Relay-Windows-x64.exe --no-browser --port 18730 --gateway-port 18731 --data-dir .local/release-check
+$env:CGO_ENABLED = '0'
+go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -ico assets/relay.ico -o relay_windows_amd64.syso
+go build -trimpath -buildvcs=false '-ldflags=-s -w' -o relay-switch.exe .
+$env:RELAY_TEST_BINARY = (Resolve-Path .\relay-switch.exe).Path
+go test -count=1 -v ./tests
 ```
 
-```sh
-uv run python -m tests.release_smoke --port 18730
-```
+指定 `RELAY_TEST_BINARY` 后，验收测试会启动待测程序，使用独立数据目录和临时端口检查内嵌资源、保险库、SSH 指纹、模型发现、SFTP 部署、隧道、503 切换、流式协议转换、回滚与锁定。未指定时跳过该测试。
 
-测试 wheel 时在新虚拟环境中安装该文件，从源码目录之外启动 `relay-switch`，使用另一对端口并重复上述验收。停止测试进程后再制作发布附件，使用 SHA-256 校验每个附件。
+## 完整发布包
+
+在 Windows x64 和 PowerShell 7.3+ 上运行 `pwsh -NoProfile -File ./scripts/release.ps1`。脚本安装锁定依赖、检查 Go 模块、构建前端、运行测试，随后打包 Windows x64、本机验收、交叉编译 Linux 和 macOS 的 amd64 与 arm64 版本。最后调用 `cmd/relay-notices` 和 `cmd/relay-package` 生成依赖声明、带可执行权限的归档及校验文件。产物位于 `dist/v版本号/`。脚本不上传文件。只发布 EXE、四份 tar.gz、`THIRD_PARTY_NOTICES.txt` 和 `SHA256SUMS.txt`。

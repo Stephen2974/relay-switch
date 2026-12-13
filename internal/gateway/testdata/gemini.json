@@ -1,0 +1,52 @@
+{
+  "path": "/v1beta/models/primary:generateContent",
+  "request": {
+    "contents": [
+      {
+        "parts": [
+          {
+            "text": "example"
+          }
+        ]
+      }
+    ]
+  },
+  "reply": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "\u56de\u58f0\u2028\u6362\u884c"
+            }
+          ]
+        },
+        "finishReason": "STOP"
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 12,
+      "candidatesTokenCount": 3
+    }
+  },
+  "events": [
+    {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "text": "\u56de\u58f0\u2028\u6362\u884c"
+              }
+            ]
+          },
+          "finishReason": "STOP"
+        }
+      ],
+      "usageMetadata": {
+        "promptTokenCount": 12,
+        "candidatesTokenCount": 3
+      }
+    }
+  ]
+}
